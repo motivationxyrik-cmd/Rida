@@ -1,0 +1,283 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(data, key, maxItems) {
+      return data[key] is list &&
+             data[key].size() <= maxItems &&
+             (data[key].size() == 0 || data[key][0] is string);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATORS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             isValidOptionalString(data, 'email', 150) &&
+             isValidOptionalString(data, 'currentLocation', 120) &&
+             isValidOptionalString(data, 'passportCountry', 80) &&
+             isValidStringList(data, 'preferredRegions', 15) &&
+             data.preferredMode in ['ALL', 'REMOTE', 'ABROAD', 'HYBRID'] &&
+             data.teflLevel in ['NONE', 'TEFL_120', 'TEFL_150', 'LEVEL_5_168', 'CELTA', 'TESOL', 'DELTA'] &&
+             data.hasDegree is bool &&
+             data.yearsExperience is int && data.yearsExperience >= 0 && data.yearsExperience <= 60 &&
+             isValidOptionalString(data, 'cvSummaryText', 8000) &&
+             isValidOptionalString(data, 'cvFileName', 200) &&
+             data.alertsEnabled is bool &&
+             data.aiJobManagerEnabled is bool &&
+             data.autoReviewEnabled is bool &&
+             data.autoFetchHours is int && data.autoFetchHours >= 1 && data.autoFetchHours <= 168 &&
+             data.minMatchScore is int && data.minMatchScore >= 0 && data.minMatchScore <= 100 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCertification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.issuer is string && data.issuer.size() <= 120 &&
+             data.category in ['TEFL', 'TESOL', 'CELTA', 'DEGREE', 'TEACHING_LICENSE', 'BACKGROUND_CHECK', 'PASSPORT', 'CV', 'OTHER'] &&
+             isValidOptionalString(data, 'credentialId', 100) &&
+             data.hoursCompleted is int && data.hoursCompleted >= 0 && data.hoursCompleted <= 5000 &&
+             isValidOptionalString(data, 'issueDate', 30) &&
+             isValidOptionalString(data, 'expiryDate', 30) &&
+             isValidOptionalString(data, 'documentFileName', 200) &&
+             isValidOptionalString(data, 'documentMimeType', 120) &&
+             data.documentSizeBytes is int && data.documentSizeBytes >= 0 && data.documentSizeBytes <= 50000000 &&
+             isValidOptionalString(data, 'localDocumentPath', 500) &&
+             isValidOptionalString(data, 'notes', 1000) &&
+             data.verified is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJobApplication(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidOptionalString(data, 'externalJobKey', 200) &&
+             data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 160 &&
+             data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 140 &&
+             data.location is string && data.location.size() <= 120 &&
+             data.workMode in ['REMOTE', 'ABROAD', 'HYBRID'] &&
+             isValidOptionalString(data, 'salaryText', 100) &&
+             isValidOptionalString(data, 'applyUrl', 500) &&
+             isValidOptionalString(data, 'source', 80) &&
+             isValidOptionalString(data, 'requiredCert', 80) &&
+             data.matchScore is int && data.matchScore >= 0 && data.matchScore <= 100 &&
+             data.status in ['SAVED', 'DRAFTING', 'APPLIED', 'INTERVIEW', 'OFFER', 'REJECTED', 'WITHDRAWN'] &&
+             isValidOptionalString(data, 'coverLetter', 8000) &&
+             isValidOptionalString(data, 'tailoredPitch', 2000) &&
+             isValidOptionalString(data, 'notes', 2000) &&
+             isValidOptionalString(data, 'appliedDateLabel', 40) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMatchedJob(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.externalKey is string && data.externalKey.size() >= 1 && data.externalKey.size() <= 200 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+             data.company is string && data.company.size() >= 1 && data.company.size() <= 140 &&
+             data.location is string && data.location.size() <= 140 &&
+             data.workMode in ['REMOTE', 'ABROAD', 'HYBRID'] &&
+             isValidOptionalString(data, 'salaryText', 100) &&
+             isValidOptionalString(data, 'description', 4000) &&
+             isValidOptionalString(data, 'applyUrl', 500) &&
+             data.source is string && data.source.size() <= 80 &&
+             data.requiredCert is string && data.requiredCert.size() <= 80 &&
+             data.matchScore is int && data.matchScore >= 0 && data.matchScore <= 100 &&
+             isValidStringList(data, 'matchReasons', 10) &&
+             data.seen is bool &&
+             data.applied is bool &&
+             data.aiReviewed is bool &&
+             (!('aiVerdict' in data) || data.aiVerdict in ['', 'STRONG_FIT', 'GOOD_FIT', 'STRETCH', 'SKIP']) &&
+             isValidOptionalString(data, 'aiReviewSummary', 600) &&
+             data.aiPriorityRank is int && data.aiPriorityRank >= 0 && data.aiPriorityRank <= 100 &&
+             isValidOptionalString(data, 'publishedLabel', 60) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- USER PROFILE (PII strictly owner-only) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'fullName', 'preferredRegions', 'preferredMode',
+                         'teflLevel', 'hasDegree', 'yearsExperience', 'alertsEnabled',
+                         'aiJobManagerEnabled', 'autoReviewEnabled', 'autoFetchHours',
+                         'minMatchScore', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'email', 'currentLocation', 'passportCountry',
+                         'preferredRegions', 'preferredMode', 'teflLevel', 'hasDegree',
+                         'yearsExperience', 'cvSummaryText', 'cvFileName', 'alertsEnabled',
+                         'aiJobManagerEnabled', 'autoReviewEnabled', 'autoFetchHours',
+                         'minMatchScore', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'email', 'currentLocation', 'passportCountry',
+                         'preferredRegions', 'preferredMode', 'teflLevel', 'hasDegree',
+                         'yearsExperience', 'cvSummaryText', 'cvFileName', 'alertsEnabled',
+                         'aiJobManagerEnabled', 'autoReviewEnabled', 'autoFetchHours',
+                         'minMatchScore', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- CERTIFICATIONS & DOCUMENT VAULT ---
+      match /certifications/{certId} {
+        allow get: if isOwner(userId) && isValidId(certId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(certId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'issuer', 'category', 'hoursCompleted',
+                           'documentSizeBytes', 'verified', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'issuer', 'category', 'credentialId',
+                           'hoursCompleted', 'issueDate', 'expiryDate', 'documentFileName',
+                           'documentMimeType', 'documentSizeBytes', 'localDocumentPath',
+                           'notes', 'verified', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCertification(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(certId) &&
+                         isValidCertification(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'issuer', 'category', 'credentialId',
+                           'hoursCompleted', 'issueDate', 'expiryDate', 'documentFileName',
+                           'documentMimeType', 'documentSizeBytes', 'localDocumentPath',
+                           'notes', 'verified', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(certId);
+      }
+
+      // --- JOB APPLICATIONS ---
+      match /applications/{appId} {
+        allow get: if isOwner(userId) && isValidId(appId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(appId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'jobTitle', 'schoolName', 'location',
+                           'workMode', 'matchScore', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'externalJobKey', 'jobTitle', 'schoolName', 'location',
+                           'workMode', 'salaryText', 'applyUrl', 'source', 'requiredCert',
+                           'matchScore', 'status', 'coverLetter', 'tailoredPitch',
+                           'notes', 'appliedDateLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidJobApplication(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(appId) &&
+                         isValidJobApplication(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'jobTitle', 'schoolName', 'location', 'workMode', 'salaryText',
+                           'applyUrl', 'source', 'requiredCert', 'matchScore', 'status',
+                           'coverLetter', 'tailoredPitch', 'notes', 'appliedDateLabel',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(appId);
+      }
+
+      // --- AUTOMATICALLY FETCHED MATCHED JOBS ---
+      match /matchedJobs/{jobId} {
+        allow get: if isOwner(userId) && isValidId(jobId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'externalKey', 'title', 'company', 'location',
+                           'workMode', 'source', 'requiredCert', 'matchScore',
+                           'matchReasons', 'seen', 'applied', 'aiReviewed',
+                           'aiPriorityRank', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'externalKey', 'title', 'company', 'location',
+                           'workMode', 'salaryText', 'description', 'applyUrl', 'source',
+                           'requiredCert', 'matchScore', 'matchReasons', 'seen', 'applied',
+                           'aiReviewed', 'aiVerdict', 'aiReviewSummary', 'aiPriorityRank',
+                           'publishedLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMatchedJob(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         isValidMatchedJob(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().externalKey == existing().externalKey &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'company', 'location', 'workMode', 'salaryText',
+                           'description', 'applyUrl', 'source', 'requiredCert',
+                           'matchScore', 'matchReasons', 'seen', 'applied',
+                           'aiReviewed', 'aiVerdict', 'aiReviewSummary', 'aiPriorityRank',
+                           'publishedLabel', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(jobId);
+      }
+    }
+  }
+}

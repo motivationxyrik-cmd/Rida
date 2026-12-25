@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">TEFLPath</string>
+    <string name="notification_channel_name">TEFL Job Matches</string>
+    <string name="notification_channel_desc">Alerts when new TEFL teaching jobs match your certifications and preferences.</string>
+    <string name="nav_jobs">Jobs</string>
+    <string name="nav_dashboard">Tracker</string>
+    <string name="nav_assistant">Assistant</string>
+    <string name="nav_profile">Vault</string>
+    <string name="auth_title">Teach the world with clarity.</string>
+    <string name="auth_subtitle">Automatic TEFL job matching, match alerts, a credential vault, and an AI assistant powered by your CV.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="fetch_jobs_now">Fetch Matches</string>
+    <string name="enable_alerts">Enable Match Alerts</string>
+    <string name="upload_document">Upload Document</string>
+    <string name="upload_cv">Upload CV</string>
+    <string name="privacy_notice_label">Privacy &amp; Data Notice</string>
+    <string name="privacy_dialog_title">Privacy &amp; Free App Info</string>
+    <string name="privacy_dialog_close">Close</string>
+    <string name="delete_account_label">Delete Account &amp; Data</string>
+    <string name="delete_account_confirm_title">Delete your account &amp; data?</string>
+    <string name="delete_account_confirm_body">This permanently removes your profile, certification records, job matches, application tracker, and on-device vault files. This cannot be undone.</string>
+    <string name="delete_account_confirm_button">Delete Permanently</string>
+    <string name="cancel">Cancel</string>
+    <string name="add_to_home_screen">Add App to Home Screen</string>
+    <string name="add_to_home_short">Add to Home</string>
+</resources>

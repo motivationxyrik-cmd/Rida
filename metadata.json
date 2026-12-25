@@ -1,0 +1,6 @@
+{
+  "name": "TEFLPath",
+  "description": "TEFL job matching with instant new-match notifications, a certification and document vault, an AI CV-based application assistant, and a status tracking dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
