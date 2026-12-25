@@ -4,7 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.data.CertCategory
 import com.example.data.Certification
-import com.example.data.FirestoreRepository
+import com.example.data.LocalRepository
 import com.example.data.TeflLevel
 import com.example.data.UserProfile
 import java.io.File
@@ -17,15 +17,6 @@ object BundledCvSeeder {
     private const val ASSET_PATH = "cv/CV_Rida_Qureshi.pdf"
     private const val TARGET_FILE_NAME = "CV_Rida_Qureshi.pdf"
     const val DISPLAY_FILE_NAME = "CV - Rida Qureshi.pdf"
-
-    fun resolveDisplayName(rawName: String, email: String): String {
-        val trimmed = rawName.trim()
-        val isLegacyOwnerName = email.equals(OWNER_EMAIL, ignoreCase = true) &&
-            (trimmed.isBlank() ||
-                trimmed.equals("TEFL Educator", ignoreCase = true) ||
-                trimmed.equals("Motivation Xyrik", ignoreCase = true))
-        return if (isLegacyOwnerName) OWNER_DISPLAY_NAME else trimmed.ifBlank { "TEFL Educator" }
-    }
 
     val RIDA_CV_SUMMARY: String = """
         Rida Qureshi — English Educator (HSSC & IGCSE)
@@ -83,28 +74,19 @@ object BundledCvSeeder {
 
     suspend fun ensureBundledCvImported(
         context: Context,
-        repository: FirestoreRepository,
-        userId: String,
-        userEmail: String,
+        repository: LocalRepository,
         currentProfile: UserProfile,
         existingCerts: List<Certification>
     ): Boolean {
-        val matchesOwner = userEmail.equals(OWNER_EMAIL, ignoreCase = true) ||
-            currentProfile.email.equals(OWNER_EMAIL, ignoreCase = true)
-        if (!matchesOwner) return false
-
         val vaultFile = copyAssetToVault(context) ?: return false
         val fileSize = vaultFile.length().coerceAtLeast(1L)
         var changed = false
 
-        // Update profile when CV fields are empty or display name still reflects the old Google account name.
-        val resolvedName = resolveDisplayName(currentProfile.fullName, OWNER_EMAIL)
-        val needsProfileUpdate = currentProfile.fullName != resolvedName ||
-            currentProfile.cvFileName.isBlank() ||
+        val needsProfileUpdate = currentProfile.cvFileName.isBlank() ||
             currentProfile.cvSummaryText.isBlank()
         if (needsProfileUpdate) {
             val updated = currentProfile.copy(
-                fullName = resolvedName,
+                fullName = currentProfile.fullName.ifBlank { OWNER_DISPLAY_NAME },
                 email = currentProfile.email.ifBlank { OWNER_EMAIL },
                 currentLocation = currentProfile.currentLocation.ifBlank { "Abbottabad, Pakistan" },
                 passportCountry = currentProfile.passportCountry.ifBlank { "Pakistan" },
@@ -113,13 +95,12 @@ object BundledCvSeeder {
                 cvFileName = currentProfile.cvFileName.ifBlank { DISPLAY_FILE_NAME },
                 cvSummaryText = currentProfile.cvSummaryText.ifBlank { RIDA_CV_SUMMARY }
             )
-            repository.upsertProfile(userId, updated)
+            repository.upsertProfile(updated)
             changed = true
         }
 
         val existingTitles = existingCerts.map { it.title.trim().lowercase() }.toSet()
 
-        // Ensure the CV PDF entry exists in the Vault list.
         val hasCvDoc = existingCerts.any {
             it.category == CertCategory.CV.name &&
                 (it.documentFileName.equals(DISPLAY_FILE_NAME, ignoreCase = true) ||
@@ -127,7 +108,6 @@ object BundledCvSeeder {
         }
         if (!hasCvDoc) {
             repository.saveCertification(
-                userId,
                 Certification(
                     title = "CV / Resume — Rida Qureshi",
                     issuer = "English Educator (HSSC & IGCSE)",
@@ -138,18 +118,16 @@ object BundledCvSeeder {
                     documentMimeType = "application/pdf",
                     documentSizeBytes = fileSize,
                     localDocumentPath = vaultFile.absolutePath,
-                    notes = "Uploaded CV synced with AI Assistant and AI Job Manager.",
+                    notes = "Stored locally and linked with the on-device Smart Assistant.",
                     verified = true
                 )
             )
             changed = true
         }
 
-        // Seed key teaching & TEFL certifications if missing.
         for (seed in SEED_CERTS) {
             if (seed.title.lowercase() !in existingTitles) {
                 repository.saveCertification(
-                    userId,
                     Certification(
                         title = seed.title,
                         issuer = seed.issuer,

@@ -15,21 +15,16 @@ import com.example.data.AutomationPrefs
 import com.example.data.CertCategory
 import com.example.data.Certification
 import com.example.data.ChatMessage
-import com.example.data.FirestoreRepository
 import com.example.data.JobApplication
 import com.example.data.JobFeedService
 import com.example.data.JobMatchScheduler
+import com.example.data.LocalRepository
 import com.example.data.MatchedJob
 import com.example.data.PrefsStore
 import com.example.data.TeflLevel
 import com.example.data.UserProfile
 import com.example.data.WorkMode
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -85,12 +80,9 @@ data class FetchStatusState(
 )
 
 class MainViewModel(
-    private val repository: FirestoreRepository,
+    private val repository: LocalRepository,
     private val prefsStore: PrefsStore,
-    private val aiAssistant: AiApplicationAssistant,
-    private val currentUserId: String,
-    private val userDisplayName: String,
-    private val userEmail: String
+    private val aiAssistant: AiApplicationAssistant
 ) : ViewModel() {
 
     private companion object {
@@ -110,8 +102,8 @@ class MainViewModel(
     private val _assistantState = MutableStateFlow(AssistantUiState())
     val assistantState: StateFlow<AssistantUiState> = _assistantState.asStateFlow()
 
-    private val _isDeletingAccount = MutableStateFlow(false)
-    val isDeletingAccount: StateFlow<Boolean> = _isDeletingAccount.asStateFlow()
+    private val _isClearingData = MutableStateFlow(false)
+    val isClearingData: StateFlow<Boolean> = _isClearingData.asStateFlow()
 
     private val _isDownloadingOffline = MutableStateFlow(false)
     val isDownloadingOffline: StateFlow<Boolean> = _isDownloadingOffline.asStateFlow()
@@ -121,27 +113,12 @@ class MainViewModel(
     val automationPrefs: StateFlow<AutomationPrefs> = prefsStore.prefsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AutomationPrefs())
 
-    val profileState: StateFlow<StreamUiState<UserProfile>> = repository.observeProfile(currentUserId)
+    val profileState: StateFlow<StreamUiState<UserProfile>> = repository.observeProfile()
         .map<UserProfile?, StreamUiState<UserProfile>> { fetched ->
-            val resolved = if (fetched == null) {
-                UserProfile(
-                    userId = currentUserId,
-                    fullName = BundledCvSeeder.resolveDisplayName(userDisplayName, userEmail),
-                    email = userEmail
-                )
-            } else {
-                val cleanName = BundledCvSeeder.resolveDisplayName(fetched.fullName, fetched.email.ifBlank { userEmail })
-                if (cleanName != fetched.fullName) {
-                    val updated = fetched.copy(fullName = cleanName)
-                    viewModelScope.launch { repository.upsertProfile(currentUserId, updated) }
-                    updated
-                } else {
-                    fetched
-                }
-            }
+            val resolved = fetched ?: UserProfile()
             if (fetched == null) {
                 viewModelScope.launch {
-                    repository.upsertProfile(currentUserId, resolved)
+                    repository.upsertProfile(resolved)
                 }
             } else {
                 viewModelScope.launch { prefsStore.syncFromProfile(resolved) }
@@ -149,65 +126,44 @@ class MainViewModel(
             StreamUiState.Success(resolved)
         }
         .catch { error ->
-            val fsError = unwrapFirestoreError(error) ?: run {
-                if (error is CancellationException) throw error
-                error
-            }
-            Log.w(TAG, "Profile stream error", fsError)
-            emit(StreamUiState.Error(fsError.message ?: "Failed to load profile"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Profile stream error", error)
+            emit(StreamUiState.Error(error.message ?: "Failed to load profile"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), StreamUiState.Loading)
 
     val certificationsState: StateFlow<StreamUiState<List<Certification>>> =
-        repository.observeCertifications(currentUserId)
+        repository.observeCertifications()
             .map<List<Certification>, StreamUiState<List<Certification>>> { StreamUiState.Success(it) }
             .catch { error ->
-                val fsError = unwrapFirestoreError(error) ?: run {
-                    if (error is CancellationException) throw error
-                    error
-                }
-                Log.w(TAG, "Cert stream error", fsError)
-                emit(StreamUiState.Error(fsError.message ?: "Failed to load certifications"))
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Cert stream error", error)
+                emit(StreamUiState.Error(error.message ?: "Failed to load certifications"))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), StreamUiState.Loading)
 
     val applicationsState: StateFlow<StreamUiState<List<JobApplication>>> =
-        repository.observeApplications(currentUserId)
+        repository.observeApplications()
             .map<List<JobApplication>, StreamUiState<List<JobApplication>>> { StreamUiState.Success(it) }
             .catch { error ->
-                val fsError = unwrapFirestoreError(error) ?: run {
-                    if (error is CancellationException) throw error
-                    error
-                }
-                Log.w(TAG, "Applications stream error", fsError)
-                emit(StreamUiState.Error(fsError.message ?: "Failed to load applications"))
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Applications stream error", error)
+                emit(StreamUiState.Error(error.message ?: "Failed to load applications"))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), StreamUiState.Loading)
 
     val matchedJobsState: StateFlow<StreamUiState<List<MatchedJob>>> =
-        repository.observeMatchedJobs(currentUserId)
+        repository.observeMatchedJobs()
             .map<List<MatchedJob>, StreamUiState<List<MatchedJob>>> { StreamUiState.Success(it) }
             .catch { error ->
-                val fsError = unwrapFirestoreError(error) ?: run {
-                    if (error is CancellationException) throw error
-                    error
-                }
-                Log.w(TAG, "Matched jobs stream error", fsError)
-                emit(StreamUiState.Error(fsError.message ?: "Failed to load matched jobs"))
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Matched jobs stream error", error)
+                emit(StreamUiState.Error(error.message ?: "Failed to load matched jobs"))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), StreamUiState.Loading)
 
-    private fun unwrapFirestoreError(error: Throwable): FirebaseFirestoreException? =
-        generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-
     private fun currentProfile(): UserProfile =
-        (profileState.value as? StreamUiState.Success)?.data ?: UserProfile(
-            userId = currentUserId,
-            fullName = BundledCvSeeder.resolveDisplayName(userDisplayName, userEmail),
-            email = userEmail
-        )
+        (profileState.value as? StreamUiState.Success)?.data ?: UserProfile()
 
     private fun currentCerts(): List<Certification> =
         (certificationsState.value as? StreamUiState.Success)?.data.orEmpty()
@@ -244,7 +200,7 @@ class MainViewModel(
                 return@launch
             }
 
-            val newlyAdded = repository.upsertFetchedJobs(currentUserId, fetchResult.jobs)
+            val newlyAdded = repository.upsertFetchedJobs(fetchResult.jobs)
                 .getOrElse { err ->
                     _fetchStatus.value = FetchStatusState(
                         isFetching = false,
@@ -263,18 +219,18 @@ class MainViewModel(
                 _fetchStatus.value = FetchStatusState(
                     isFetching = false,
                     isReviewing = true,
-                    lastMessage = "AI Manager reviewing ${reviewCandidates.size} new opportunities..."
+                    lastMessage = "Reviewing ${reviewCandidates.size} new opportunities..."
                 )
                 aiAssistant.quickReviewNewJobs(profile, certs, reviewCandidates)
                     .onSuccess { reviews ->
                         reviewedCount = reviews.size
-                        repository.applyAiReviews(currentUserId, reviews)
+                        repository.applyAiReviews(reviews)
                         topVerdict = reviews.maxByOrNull { it.priorityRank }?.verdict?.label
                     }
                     .onFailure { err ->
                         Log.w(TAG, "Auto-review failed: ${err.message}")
                         _fetchStatus.value = FetchStatusState(
-                            errorMessage = "Matches updated, but AI review failed: ${err.localizedMessage ?: "error"}"
+                            errorMessage = "Matches updated, but review failed: ${err.localizedMessage ?: "error"}"
                         )
                         prefsStore.recordFetch(System.currentTimeMillis(), 0)
                         return@launch
@@ -325,9 +281,9 @@ class MainViewModel(
             )
             aiAssistant.quickReviewNewJobs(profile, currentCerts(), pending)
                 .onSuccess { reviews ->
-                    repository.applyAiReviews(currentUserId, reviews)
+                    repository.applyAiReviews(reviews)
                     prefsStore.recordFetch(System.currentTimeMillis(), reviews.size)
-                    val msg = "AI reviewed ${reviews.size} job opportunities."
+                    val msg = "Reviewed ${reviews.size} job opportunities."
                     _fetchStatus.value = FetchStatusState(lastMessage = msg)
                     toast(msg)
                 }
@@ -355,7 +311,7 @@ class MainViewModel(
 
     fun saveProfile(context: Context, profile: UserProfile, successMessage: String = "Profile saved") {
         viewModelScope.launch {
-            repository.upsertProfile(currentUserId, profile)
+            repository.upsertProfile(profile)
                 .onSuccess {
                     prefsStore.syncFromProfile(profile)
                     JobMatchScheduler.schedulePeriodic(
@@ -372,25 +328,26 @@ class MainViewModel(
     }
 
     // --- CERTIFICATIONS & DOCUMENT VAULT ---
-    fun syncBundledCvIfOwner(context: Context) {
+    fun syncBundledCvIfNeeded(context: Context) {
         if (bundledCvSyncAttempted) return
         val profSuccess = profileState.value as? StreamUiState.Success ?: return
         val certsSuccess = certificationsState.value as? StreamUiState.Success ?: return
         bundledCvSyncAttempted = true
         val appContext = context.applicationContext
         viewModelScope.launch {
+            val prefs = prefsStore.getSnapshot()
+            if (prefs.bundledCvSeeded) return@launch
             val imported = withContext(Dispatchers.IO) {
                 BundledCvSeeder.ensureBundledCvImported(
                     context = appContext,
                     repository = repository,
-                    userId = currentUserId,
-                    userEmail = userEmail,
                     currentProfile = profSuccess.data,
                     existingCerts = certsSuccess.data
                 )
             }
+            prefsStore.setBundledCvSeeded(true)
             if (imported) {
-                toast("CV & teaching certifications loaded into Vault.")
+                toast("CV & teaching certifications loaded into local Vault.")
             }
         }
     }
@@ -400,23 +357,21 @@ class MainViewModel(
         val appContext = context.applicationContext
         _isDownloadingOffline.value = true
         viewModelScope.launch {
-            val cacheResult = repository.warmOfflineCache(currentUserId)
             val cvReady = withContext(Dispatchers.IO) {
                 BundledCvSeeder.ensureBundledCvImported(
                     context = appContext,
                     repository = repository,
-                    userId = currentUserId,
-                    userEmail = userEmail,
                     currentProfile = currentProfile(),
                     existingCerts = currentCerts()
                 )
             }
+            if (cvReady) prefsStore.setBundledCvSeeded(true)
+            val cacheResult = repository.countAllLocalItems()
             cacheResult.onSuccess { count ->
-                val total = if (cvReady) count + 1 else count
-                prefsStore.recordOfflineSync(System.currentTimeMillis(), total)
-                toast("Offline copy saved • $total items ready without internet")
+                prefsStore.recordOfflineSync(System.currentTimeMillis(), count)
+                toast("Offline copy verified • $count items stored on-device")
             }.onFailure { err ->
-                toast("Offline sync failed: ${err.localizedMessage ?: "check connection and retry"}")
+                toast("Offline check failed: ${err.localizedMessage ?: "please retry"}")
             }
             _isDownloadingOffline.value = false
         }
@@ -436,9 +391,8 @@ class MainViewModel(
                 cvFileName = imported.displayName,
                 cvSummaryText = imported.extractedText ?: profile.cvSummaryText
             )
-            repository.upsertProfile(currentUserId, updatedProfile)
+            repository.upsertProfile(updatedProfile)
             repository.saveCertification(
-                currentUserId,
                 Certification(
                     title = "CV / Resume",
                     issuer = "Uploaded Document",
@@ -487,7 +441,7 @@ class MainViewModel(
                     localDocumentPath = imported.localPath
                 )
             }
-            repository.saveCertification(currentUserId, finalCert)
+            repository.saveCertification(finalCert)
                 .onSuccess {
                     // Auto-upgrade profile TEFL level when user adds a verified TEFL/CELTA/TESOL
                     if (finalCert.category in listOf(CertCategory.TEFL.name, CertCategory.CELTA.name, CertCategory.TESOL.name)) {
@@ -500,7 +454,7 @@ class MainViewModel(
                         }
                         val prof = currentProfile()
                         if (inferredLevel.rank > TeflLevel.fromRaw(prof.teflLevel).rank) {
-                            repository.upsertProfile(currentUserId, prof.copy(teflLevel = inferredLevel.name))
+                            repository.upsertProfile(prof.copy(teflLevel = inferredLevel.name))
                         }
                     }
                     toast("Certificate saved to vault")
@@ -517,7 +471,7 @@ class MainViewModel(
 
     fun deleteCertification(context: Context, cert: Certification) {
         viewModelScope.launch {
-            repository.deleteCertification(currentUserId, cert.id)
+            repository.deleteCertification(cert.id)
                 .onSuccess {
                     if (cert.localDocumentPath.isNotBlank()) {
                         withContext(Dispatchers.IO) {
@@ -530,56 +484,33 @@ class MainViewModel(
         }
     }
 
-    fun deleteAccountAndData(
-        context: Context,
-        onBeforeAuthDelete: () -> Unit = {},
-        onComplete: () -> Unit
-    ) {
-        if (_isDeletingAccount.value) return
+    fun clearAllLocalData(context: Context) {
+        if (_isClearingData.value) return
         val appContext = context.applicationContext
-        _isDeletingAccount.value = true
+        _isClearingData.value = true
         viewModelScope.launch {
             JobMatchScheduler.schedulePeriodic(appContext, 6L, false)
-            val dataResult = repository.deleteAllUserData(currentUserId)
+            val dataResult = repository.clearAllLocalData()
             if (dataResult.isFailure) {
-                _isDeletingAccount.value = false
-                toast("Could not delete cloud data: ${dataResult.exceptionOrNull()?.localizedMessage ?: "please try again"}")
+                _isClearingData.value = false
+                toast("Could not clear local data: ${dataResult.exceptionOrNull()?.localizedMessage ?: "please try again"}")
                 return@launch
             }
             withContext(Dispatchers.IO) {
                 DocumentVaultHelper.clearVault(appContext)
             }
-            prefsStore.clearAll()
-            onBeforeAuthDelete()
-
-            val authUser = Firebase.auth.currentUser
-            if (authUser != null && authUser.uid == currentUserId) {
-                try {
-                    authUser.delete().await()
-                } catch (_: FirebaseAuthRecentLoginRequiredException) {
-                    _isDeletingAccount.value = false
-                    toast("Cloud and local data deleted. Sign in again to finish removing your login record.")
-                    onComplete()
-                    return@launch
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Auth account delete note: ${e.message}")
-                    _isDeletingAccount.value = false
-                    toast("Your data has been deleted. Signing you out.")
-                    onComplete()
-                    return@launch
-                }
-            }
-            _isDeletingAccount.value = false
-            onComplete()
+            prefsStore.clearAll(keepCvDismissed = true)
+            repository.upsertProfile(UserProfile(fullName = "TEFL Educator", email = ""))
+            _assistantState.value = AssistantUiState()
+            _isClearingData.value = false
+            toast("All local data cleared.")
         }
     }
 
     // --- APPLICATIONS & TRACKING ---
     fun quickSaveJob(job: MatchedJob) {
         viewModelScope.launch {
-            repository.markJobSeen(currentUserId, job.id)
+            repository.markJobSeen(job.id)
             val app = JobApplication(
                 externalJobKey = job.externalKey,
                 jobTitle = job.title,
@@ -592,9 +523,9 @@ class MainViewModel(
                 requiredCert = job.requiredCert,
                 matchScore = job.matchScore,
                 status = ApplicationStatus.SAVED.name,
-                notes = if (job.aiReviewSummary.isNotBlank()) "AI Note: ${job.aiReviewSummary}" else ""
+                notes = if (job.aiReviewSummary.isNotBlank()) "Review Note: ${job.aiReviewSummary}" else ""
             )
-            repository.saveApplication(currentUserId, app)
+            repository.saveApplication(app)
                 .onSuccess { toast("Saved to Tracker") }
                 .onFailure { toast("Save failed: ${it.localizedMessage}") }
         }
@@ -621,7 +552,7 @@ class MainViewModel(
                 matchScore = 80L,
                 status = ApplicationStatus.SAVED.name
             )
-            repository.saveApplication(currentUserId, app)
+            repository.saveApplication(app)
                 .onSuccess { toast("Application added to Tracker") }
                 .onFailure { toast("Failed to add: ${it.localizedMessage}") }
         }
@@ -632,7 +563,7 @@ class MainViewModel(
             SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date())
         } else null
         viewModelScope.launch {
-            repository.updateApplicationStatus(currentUserId, app.id, newStatus, dateLabel)
+            repository.updateApplicationStatus(app.id, newStatus, dateLabel)
                 .onSuccess { toast("Moved to ${newStatus.label}") }
                 .onFailure { toast("Update failed: ${it.localizedMessage}") }
         }
@@ -640,7 +571,7 @@ class MainViewModel(
 
     fun updateApplicationDetails(app: JobApplication) {
         viewModelScope.launch {
-            repository.saveApplication(currentUserId, app)
+            repository.saveApplication(app)
                 .onSuccess { toast("Application updated") }
                 .onFailure { toast("Update failed: ${it.localizedMessage}") }
         }
@@ -648,7 +579,7 @@ class MainViewModel(
 
     fun deleteApplication(appId: String) {
         viewModelScope.launch {
-            repository.deleteApplication(currentUserId, appId)
+            repository.deleteApplication(appId)
                 .onSuccess { toast("Application deleted") }
                 .onFailure { toast("Delete failed: ${it.localizedMessage}") }
         }
@@ -656,7 +587,7 @@ class MainViewModel(
 
     fun markJobSeen(job: MatchedJob) {
         if (job.seen) return
-        viewModelScope.launch { repository.markJobSeen(currentUserId, job.id) }
+        viewModelScope.launch { repository.markJobSeen(job.id) }
     }
 
     // --- AI APPLICATION ASSISTANT ---
@@ -739,10 +670,10 @@ class MainViewModel(
                 notes = packet.fitSummary,
                 appliedDateLabel = dateLabel
             )
-            repository.saveApplication(currentUserId, app)
+            repository.saveApplication(app)
                 .onSuccess {
                     if (markAsApplied && target.matchedJobId.isNotBlank()) {
-                        repository.markJobApplied(currentUserId, target.matchedJobId)
+                        repository.markJobApplied(target.matchedJobId)
                     }
                     toast(if (markAsApplied) "Marked as Applied & saved to Tracker!" else "Draft saved to Tracker!")
                     _selectedTab.value = 1

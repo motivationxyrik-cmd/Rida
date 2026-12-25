@@ -1,11 +1,5 @@
 package com.example.data
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
-
 enum class TeflLevel(val label: String, val shortLabel: String, val rank: Int) {
     NONE("No TEFL Yet", "None", 0),
     TEFL_120("120-Hour TEFL", "120h TEFL", 1),
@@ -77,20 +71,18 @@ enum class AiVerdict(val label: String) {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
 data class UserProfile(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val fullName: String = "",
-    val email: String = "",
-    val currentLocation: String = "",
-    val passportCountry: String = "",
+    val id: String = "local_user",
+    val userId: String = "local_user",
+    val fullName: String = "Rida Qureshi",
+    val email: String = "motivationxyrik@gmail.com",
+    val currentLocation: String = "Abbottabad, Pakistan",
+    val passportCountry: String = "Pakistan",
     val preferredRegions: List<String> = listOf("Remote", "East Asia", "Europe"),
     val preferredMode: String = WorkMode.ALL.name,
     val teflLevel: String = TeflLevel.TEFL_120.name,
     val hasDegree: Boolean = true,
-    val yearsExperience: Long = 1L,
+    val yearsExperience: Long = 2L,
     val cvSummaryText: String = "",
     val cvFileName: String = "",
     val alertsEnabled: Boolean = true,
@@ -98,15 +90,13 @@ data class UserProfile(
     val autoReviewEnabled: Boolean = true,
     val autoFetchHours: Long = 6L,
     val minMatchScore: Long = 55L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
 data class Certification(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_user",
     val title: String = "",
     val issuer: String = "",
     val category: String = CertCategory.TEFL.name,
@@ -120,15 +110,13 @@ data class Certification(
     val localDocumentPath: String = "",
     val notes: String = "",
     val verified: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
 data class JobApplication(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_user",
     val externalJobKey: String = "",
     val jobTitle: String = "",
     val schoolName: String = "",
@@ -144,15 +132,13 @@ data class JobApplication(
     val tailoredPitch: String = "",
     val notes: String = "",
     val appliedDateLabel: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
 data class MatchedJob(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local_user",
     val externalKey: String = "",
     val title: String = "",
     val company: String = "",
@@ -172,8 +158,8 @@ data class MatchedJob(
     val aiReviewSummary: String = "",
     val aiPriorityRank: Long = 0L,
     val publishedLabel: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 data class AiApplicationPacket(

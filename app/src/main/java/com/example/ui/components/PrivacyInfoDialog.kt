@@ -40,27 +40,27 @@ fun PrivacyInfoDialog(
             ) {
                 PrivacySection(
                     heading = "Free & Ad-Free",
-                    body = "TEFLPath is free to use with no advertisements, hidden fees, or in-app purchases."
+                    body = "TEFLPath is completely free with no sign-in required, no Firebase or cloud accounts, no advertisements, and no hidden fees."
                 )
                 PrivacySection(
-                    heading = "Data We Store",
-                    body = "When you sign in with Google, your educator profile, certification details, saved job matches, and application statuses are stored privately in your cloud account so only you can access them."
+                    heading = "On-Device Local Storage",
+                    body = "Your educator profile, certifications, saved job matches, and application tracker are stored strictly on your device using a private local database."
                 )
                 PrivacySection(
                     heading = "On-Device Document Vault",
-                    body = "Uploaded files such as PDF certificates, degree scans, and CVs are kept inside app-private storage on your device and excluded from cloud backups."
+                    body = "Uploaded files such as PDF certificates, degree scans, and CVs stay inside app-private storage on your device and are excluded from cloud backups."
                 )
                 PrivacySection(
-                    heading = "AI Job Manager",
-                    body = "When AI features are enabled, your profile summary and the relevant job listing are processed solely to generate fit reviews, cover letters, and interview tips. You can turn the AI Job Manager off anytime."
+                    heading = "Smart On-Device Assistant",
+                    body = "Cover letters, quick job reviews, and coaching replies are generated directly on your device using your saved profile and CV — no API keys or external AI servers needed."
                 )
                 PrivacySection(
-                    heading = "Delete Your Data Anytime",
-                    body = "You can permanently delete your cloud records, on-device vault files, and account from Vault → Privacy & Account."
+                    heading = "Clear Your Data Anytime",
+                    body = "You can permanently wipe your local database, saved files, and preferences from Vault → Privacy & Local Data."
                 )
                 PrivacySection(
                     heading = "Permissions Used",
-                    body = "Internet (job fetching & sync) and optional Notifications (match alerts). Document uploads use Android's zero-permission system file picker."
+                    body = "Internet (fetching live job listings only) and optional Notifications (new match alerts). Uploads and exports use Android's zero-permission system file picker."
                 )
             }
         },

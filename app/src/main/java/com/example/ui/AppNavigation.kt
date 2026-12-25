@@ -29,41 +29,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
-import com.example.core.BundledCvSeeder
-import com.example.core.authStateFlow
-import com.example.core.signOut
+import com.example.core.OfflineExportHelper
 import com.example.data.AiApplicationAssistant
-import com.example.data.FirestoreRepository
 import com.example.data.JobMatchScheduler
+import com.example.data.LocalRepository
 import com.example.data.PrefsStore
 import com.example.data.UserProfile
 import com.example.ui.screens.AssistantScreen
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.JobsScreen
 import com.example.ui.screens.ProfileScreen
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import com.example.widget.TeflPathWidgetProvider
 import kotlinx.coroutines.launch
 
 private data class NavDestination(
@@ -82,73 +72,23 @@ private val NavDestinations = listOf(
 )
 
 @Composable
-fun AppNavigation(
-    auth: FirebaseAuth = Firebase.auth,
-    initialTab: Int = 0
-) {
-    val context = LocalContext.current
-    val prefsStore = remember(context) { PrefsStore(context.applicationContext) }
-    val prefs by prefsStore.prefsFlow.collectAsStateWithLifecycle(initialValue = com.example.data.AutomationPrefs())
-    val scope = rememberCoroutineScope()
-    var justSignedOut by remember { mutableStateOf(false) }
-
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            autoSignInEnabled = prefs.autoSignInEnabled && !justSignedOut,
-            onAuthSuccess = {
-                justSignedOut = false
-                scope.launch { prefsStore.setAutoSignInEnabled(true) }
-            }
-        )
-    } else {
-        key(user.uid) {
-            AuthenticatedShell(
-                currentUserId = user.uid,
-                displayName = user.displayName.orEmpty(),
-                email = user.email.orEmpty(),
-                initialTab = initialTab,
-                autoSignInEnabled = prefs.autoSignInEnabled,
-                onToggleAutoSignIn = { enabled ->
-                    scope.launch { prefsStore.setAutoSignInEnabled(enabled) }
-                },
-                onUserSignedOut = {
-                    justSignedOut = true
-                }
-            )
-        }
-    }
+fun AppNavigation(initialTab: Int = 0) {
+    MainAppShell(initialTab = initialTab)
 }
 
 @Composable
-private fun AuthenticatedShell(
-    currentUserId: String,
-    displayName: String,
-    email: String,
-    initialTab: Int,
-    autoSignInEnabled: Boolean,
-    onToggleAutoSignIn: (Boolean) -> Unit,
-    onUserSignedOut: () -> Unit
-) {
+private fun MainAppShell(initialTab: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val vm: MainViewModel = viewModel(
-        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val dbId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(dbId)
                 MainViewModel(
-                    repository = FirestoreRepository(db),
+                    repository = LocalRepository(app),
                     prefsStore = PrefsStore(app),
-                    aiAssistant = AiApplicationAssistant(),
-                    currentUserId = currentUserId,
-                    userDisplayName = displayName,
-                    userEmail = email
+                    aiAssistant = AiApplicationAssistant()
                 )
             }
         }
@@ -161,7 +101,7 @@ private fun AuthenticatedShell(
     val jobsState by vm.matchedJobsState.collectAsStateWithLifecycle()
     val fetchStatus by vm.fetchStatus.collectAsStateWithLifecycle()
     val assistantState by vm.assistantState.collectAsStateWithLifecycle()
-    val isDeletingAccount by vm.isDeletingAccount.collectAsStateWithLifecycle()
+    val isClearingData by vm.isClearingData.collectAsStateWithLifecycle()
     val isDownloadingOffline by vm.isDownloadingOffline.collectAsStateWithLifecycle()
     val prefs by vm.automationPrefs.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
@@ -180,11 +120,7 @@ private fun AuthenticatedShell(
         }
     }
 
-    val activeProfile = (profileState as? StreamUiState.Success)?.data ?: UserProfile(
-        userId = currentUserId,
-        fullName = BundledCvSeeder.resolveDisplayName(displayName, email),
-        email = email
-    )
+    val activeProfile = (profileState as? StreamUiState.Success)?.data ?: UserProfile()
 
     LaunchedEffect(activeProfile.alertsEnabled, activeProfile.aiJobManagerEnabled, activeProfile.autoFetchHours) {
         JobMatchScheduler.schedulePeriodic(
@@ -196,12 +132,24 @@ private fun AuthenticatedShell(
 
     LaunchedEffect(profileState is StreamUiState.Success, certsState is StreamUiState.Success) {
         if (profileState is StreamUiState.Success && certsState is StreamUiState.Success) {
-            vm.syncBundledCvIfOwner(context)
+            vm.syncBundledCvIfNeeded(context)
         }
     }
 
-    val unseenCount = ((jobsState as? StreamUiState.Success)?.data.orEmpty()).count { !it.seen }
     val matchedJobsList = (jobsState as? StreamUiState.Success)?.data.orEmpty()
+    val unseenCount = matchedJobsList.count { !it.seen }
+    val appsList = (appsState as? StreamUiState.Success)?.data.orEmpty()
+    val certsList = (certsState as? StreamUiState.Success)?.data.orEmpty()
+
+    LaunchedEffect(matchedJobsList.size, unseenCount, appsList.size, activeProfile.aiJobManagerEnabled) {
+        TeflPathWidgetProvider.updateSnapshot(
+            context = context.applicationContext,
+            matchedCount = matchedJobsList.size,
+            unseenCount = unseenCount,
+            appsCount = appsList.size,
+            aiManagerOn = activeProfile.aiJobManagerEnabled
+        )
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
@@ -217,9 +165,7 @@ private fun AuthenticatedShell(
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { vm.selectTab(dest.index) },
-                                icon = {
-                                    NavIcon(dest, selected, unseenCount)
-                                },
+                                icon = { NavIcon(dest, selected, unseenCount) },
                                 label = { Text(stringResource(dest.labelRes)) },
                                 modifier = Modifier.testTag(dest.testTag)
                             )
@@ -269,6 +215,21 @@ private fun AuthenticatedShell(
                         lastOfflineSyncEpochMs = prefs.lastOfflineSyncEpochMs,
                         offlineItemCount = prefs.offlineItemCount,
                         onDownloadOffline = { vm.downloadForOfflineUse(context) },
+                        onExportReportToUri = { uri ->
+                            val report = OfflineExportHelper.buildTrackerReport(
+                                profile = activeProfile,
+                                certifications = certsList,
+                                applications = appsList,
+                                matchedJobs = matchedJobsList
+                            )
+                            OfflineExportHelper.writeTextToUri(context, uri, report)
+                                .onSuccess { scope.launch { snackbarHostState.showSnackbar("Report downloaded to your device.") } }
+                                .onFailure { err ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Could not save report.")
+                                    }
+                                }
+                        },
                         onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                         onUpdateStatus = { app, st -> vm.updateApplicationStatus(app, st) },
                         onUpdateDetails = { app -> vm.updateApplicationDetails(app) },
@@ -289,30 +250,14 @@ private fun AuthenticatedShell(
                     3 -> ProfileScreen(
                         profile = activeProfile,
                         certificationsState = certsState,
-                        autoSignInEnabled = autoSignInEnabled,
-                        onToggleAutoSignIn = onToggleAutoSignIn,
                         onSaveProfile = { updated -> vm.saveProfile(context, updated) },
                         onUploadCv = { uri -> vm.uploadCvDocument(context, uri) },
                         onSaveCertification = { cert, uri -> vm.saveCertification(cert, context, uri) },
                         onToggleVerified = { cert -> vm.toggleCertificationVerified(cert) },
                         onDeleteCertification = { cert -> vm.deleteCertification(context, cert) },
                         onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                        onSignOut = {
-                            onUserSignedOut()
-                            JobMatchScheduler.schedulePeriodic(context.applicationContext, 6L, false)
-                            signOut(credentialManager, scope)
-                        },
-                        isDeletingAccount = isDeletingAccount,
-                        onDeleteAccount = {
-                            vm.deleteAccountAndData(
-                                context = context,
-                                onBeforeAuthDelete = onUserSignedOut,
-                                onComplete = {
-                                    onUserSignedOut()
-                                    signOut(credentialManager, scope)
-                                }
-                            )
-                        }
+                        isClearingData = isClearingData,
+                        onClearAllData = { vm.clearAllLocalData(context) }
                     )
                 }
             }

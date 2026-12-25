@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,7 +31,9 @@ import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,6 +75,7 @@ import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MatchScoreRing
 import com.example.ui.components.StatusPill
 import com.example.ui.components.statusColor
+import com.example.widget.TeflPathWidgetProvider
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,6 +88,7 @@ fun DashboardScreen(
     lastOfflineSyncEpochMs: Long = 0L,
     offlineItemCount: Int = 0,
     onDownloadOffline: () -> Unit = {},
+    onExportReportToUri: (Uri) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     onUpdateStatus: (JobApplication, ApplicationStatus) -> Unit,
     onUpdateDetails: (JobApplication) -> Unit,
@@ -91,6 +97,11 @@ fun DashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val reportSaver = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) onExportReportToUri(uri)
+    }
     var selectedFilter by remember { mutableStateOf<ApplicationStatus?>(null) }
     var editingApp by remember { mutableStateOf<JobApplication?>(null) }
     var showAddSheet by remember { mutableStateOf(false) }
@@ -171,6 +182,10 @@ fun DashboardScreen(
                     lastSyncEpochMs = lastOfflineSyncEpochMs,
                     itemCount = offlineItemCount,
                     onDownloadOffline = onDownloadOffline,
+                    onExportReport = {
+                        val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        reportSaver.launch("TEFLPath_Report_$stamp.txt")
+                    },
                     onPinHomeScreen = {
                         HomeScreenShortcutHelper.pinToHomeScreen(
                             context = context,
@@ -179,6 +194,11 @@ fun DashboardScreen(
                             openTab = "tracker"
                         ).onSuccess(onShowMessage)
                             .onFailure { onShowMessage(it.localizedMessage ?: "Shortcut unavailable on this launcher.") }
+                    },
+                    onPinWidget = {
+                        TeflPathWidgetProvider.requestPinWidget(context)
+                            .onSuccess(onShowMessage)
+                            .onFailure { onShowMessage(it.localizedMessage ?: "Add widget via Home Screen → Widgets → TEFLPath.") }
                     }
                 )
             }
@@ -400,14 +420,16 @@ private fun OfflineDownloadCard(
     lastSyncEpochMs: Long,
     itemCount: Int,
     onDownloadOffline: () -> Unit,
-    onPinHomeScreen: () -> Unit
+    onExportReport: () -> Unit,
+    onPinHomeScreen: () -> Unit,
+    onPinWidget: () -> Unit
 ) {
     val isReady = lastSyncEpochMs > 0L
     val syncLabel = if (isReady) {
         val fmt = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
         "Ready offline • $itemCount items saved (${fmt.format(Date(lastSyncEpochMs))})"
     } else {
-        "Save jobs, applications, CV & certifications for offline access."
+        "Save data offline, download a report file, or pin the live widget to your home screen."
     }
 
     Surface(
@@ -422,7 +444,7 @@ private fun OfflineDownloadCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
@@ -445,7 +467,7 @@ private fun OfflineDownloadCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isReady) "Offline Mode Ready" else "Download for Offline Use",
+                        text = if (isReady) "Offline Mode & Downloads" else "Download & Home Screen",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -466,7 +488,7 @@ private fun OfflineDownloadCard(
                     enabled = !isDownloading,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
-                        .weight(1.25f)
+                        .weight(1.15f)
                         .testTag("download_offline_button")
                 ) {
                     if (isDownloading) {
@@ -484,9 +506,30 @@ private fun OfflineDownloadCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isReady) "Update Offline" else "Download Offline")
+                        Text(if (isReady) "Update Offline" else "Save Offline", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                OutlinedButton(
+                    onClick = onExportReport,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("export_report_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Save Report", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(
                     onClick = onPinHomeScreen,
                     shape = MaterialTheme.shapes.medium,
@@ -500,7 +543,22 @@ private fun OfflineDownloadCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Home Screen", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("App Shortcut", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onPinWidget,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("dashboard_pin_widget_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Widgets,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add Widget", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -17,46 +17,40 @@ data class AutomationPrefs(
     val aiJobManagerEnabled: Boolean = true,
     val autoReviewEnabled: Boolean = true,
     val alertsEnabled: Boolean = true,
-    val autoSignInEnabled: Boolean = true,
     val autoFetchHours: Long = 6L,
     val lastFetchEpochMs: Long = 0L,
     val lastReviewCount: Int = 0,
     val lastOfflineSyncEpochMs: Long = 0L,
-    val offlineItemCount: Int = 0
+    val offlineItemCount: Int = 0,
+    val bundledCvSeeded: Boolean = false
 )
 
 class PrefsStore(private val context: Context) {
     private val keyAiManager = booleanPreferencesKey("ai_job_manager_enabled")
     private val keyAutoReview = booleanPreferencesKey("auto_review_enabled")
     private val keyAlerts = booleanPreferencesKey("alerts_enabled")
-    private val keyAutoSignIn = booleanPreferencesKey("auto_sign_in_enabled")
     private val keyInterval = longPreferencesKey("auto_fetch_hours")
     private val keyLastFetch = longPreferencesKey("last_fetch_epoch_ms")
     private val keyLastReviewCount = longPreferencesKey("last_review_count")
     private val keyLastOfflineSync = longPreferencesKey("last_offline_sync_epoch_ms")
     private val keyOfflineItemCount = longPreferencesKey("offline_item_count")
+    private val keyBundledCvSeeded = booleanPreferencesKey("bundled_cv_seeded")
 
     val prefsFlow: Flow<AutomationPrefs> = context.teflPrefs.data.map { p ->
         AutomationPrefs(
             aiJobManagerEnabled = p[keyAiManager] ?: true,
             autoReviewEnabled = p[keyAutoReview] ?: true,
             alertsEnabled = p[keyAlerts] ?: true,
-            autoSignInEnabled = p[keyAutoSignIn] ?: true,
             autoFetchHours = (p[keyInterval] ?: 6L).coerceIn(1L, 168L),
             lastFetchEpochMs = p[keyLastFetch] ?: 0L,
             lastReviewCount = (p[keyLastReviewCount] ?: 0L).toInt(),
             lastOfflineSyncEpochMs = p[keyLastOfflineSync] ?: 0L,
-            offlineItemCount = (p[keyOfflineItemCount] ?: 0L).toInt()
+            offlineItemCount = (p[keyOfflineItemCount] ?: 0L).toInt(),
+            bundledCvSeeded = p[keyBundledCvSeeded] ?: false
         )
     }
 
     suspend fun getSnapshot(): AutomationPrefs = prefsFlow.first()
-
-    suspend fun setAutoSignInEnabled(enabled: Boolean) {
-        context.teflPrefs.edit { p ->
-            p[keyAutoSignIn] = enabled
-        }
-    }
 
     suspend fun syncFromProfile(profile: UserProfile) {
         context.teflPrefs.edit { p ->
@@ -81,9 +75,18 @@ class PrefsStore(private val context: Context) {
         }
     }
 
-    suspend fun clearAll() {
+    suspend fun setBundledCvSeeded(seeded: Boolean) {
+        context.teflPrefs.edit { p ->
+            p[keyBundledCvSeeded] = seeded
+        }
+    }
+
+    suspend fun clearAll(keepCvDismissed: Boolean = true) {
         context.teflPrefs.edit { p ->
             p.clear()
+            if (keepCvDismissed) {
+                p[keyBundledCvSeeded] = true
+            }
         }
     }
 }

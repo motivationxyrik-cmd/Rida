@@ -114,11 +114,11 @@ fun AssistantScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "AI Application Assistant",
+                            text = "Smart Application Assistant",
                             style = MaterialTheme.typography.headlineMedium
                         )
                         Text(
-                            text = if (profile.aiJobManagerEnabled) "AI Job Manager active" else "AI Job Manager paused",
+                            text = if (profile.aiJobManagerEnabled) "On-device auto-review active • Works offline" else "Auto-review paused",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -228,10 +228,10 @@ fun AssistantScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
-                                Text("Ask your AI Job Manager anything", style = MaterialTheme.typography.titleMedium)
+                                Text("On-Device Career Coach", style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "I know your TEFL level, uploaded CV, and certificates. Ask for interview practice, visa tips, salary benchmarks, or outreach messages.",
+                                    "100% free & offline — grounded in your TEFL level, CV, and certificates. Ask for interview tips, visa advice, salary benchmarks, or outreach pitches.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -566,7 +566,7 @@ private fun ChatComposerBar(
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = { Text("Ask your AI application coach...") },
+                placeholder = { Text("Ask your on-device career coach...") },
                 maxLines = 3,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.weight(1f)

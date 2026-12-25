@@ -23,19 +23,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.DocumentVaultHelper
 import com.example.core.HomeScreenShortcutHelper
+import com.example.core.OfflineExportHelper
 import com.example.data.CertCategory
 import com.example.data.Certification
 import com.example.data.TeflLevel
@@ -80,6 +82,7 @@ import com.example.data.WorkMode
 import com.example.ui.StreamUiState
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PrivacyInfoDialog
+import com.example.widget.TeflPathWidgetProvider
 import kotlin.math.roundToLong
 
 private val RegionOptions = listOf("Remote", "East Asia", "Southeast Asia", "Europe", "Middle East", "Latin America")
@@ -90,23 +93,20 @@ private val IntervalOptions = listOf(1L, 6L, 12L, 24L)
 fun ProfileScreen(
     profile: UserProfile,
     certificationsState: StreamUiState<List<Certification>>,
-    autoSignInEnabled: Boolean = true,
-    onToggleAutoSignIn: (Boolean) -> Unit = {},
     onSaveProfile: (UserProfile) -> Unit,
     onUploadCv: (Uri) -> Unit,
     onSaveCertification: (Certification, Uri?) -> Unit,
     onToggleVerified: (Certification) -> Unit,
     onDeleteCertification: (Certification) -> Unit,
     onShowMessage: (String) -> Unit = {},
-    onSignOut: () -> Unit,
-    isDeletingAccount: Boolean = false,
-    onDeleteAccount: () -> Unit = {},
+    isClearingData: Boolean = false,
+    onClearAllData: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showAddCertSheet by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showClearDataDialog by remember { mutableStateOf(false) }
 
     var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
     var location by remember(profile.currentLocation) { mutableStateOf(profile.currentLocation) }
@@ -130,6 +130,16 @@ fun ProfileScreen(
     val certs = (certificationsState as? StreamUiState.Success)?.data.orEmpty()
     val latestCvCert = remember(certs) {
         certs.firstOrNull { it.category == CertCategory.CV.name && it.localDocumentPath.isNotBlank() }
+    }
+    val cvDownloader = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { destUri ->
+        val path = latestCvCert?.localDocumentPath.orEmpty()
+        if (destUri != null && path.isNotBlank()) {
+            OfflineExportHelper.copyVaultFileToUri(context, path, destUri)
+                .onSuccess { onShowMessage("CV PDF downloaded to your device.") }
+                .onFailure { onShowMessage(it.localizedMessage ?: "Could not save CV PDF.") }
+        }
     }
 
     LazyColumn(
@@ -171,19 +181,9 @@ fun ProfileScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${TeflLevel.fromRaw(profile.teflLevel).label} • ${certs.size} docs",
+                            text = "${TeflLevel.fromRaw(profile.teflLevel).label} • ${certs.size} docs • Local Vault",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f)
-                        )
-                    }
-                    IconButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("sign_out_button")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = stringResource(R.string.sign_out),
-                            tint = Color.White
                         )
                     }
                 }
@@ -222,12 +222,6 @@ fun ProfileScreen(
                         subtitle = "Notify when jobs exceed your minimum match score",
                         checked = alertsEnabled,
                         onCheckedChange = { alertsEnabled = it }
-                    )
-                    ToggleRow(
-                        title = "Automatic Google Sign-In",
-                        subtitle = "Sign in automatically with your current Google account on launch",
-                        checked = autoSignInEnabled,
-                        onCheckedChange = onToggleAutoSignIn
                     )
 
                     Text("Auto-fetch interval", style = MaterialTheme.typography.titleSmall)
@@ -334,21 +328,36 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
-                                TextButton(
-                                    onClick = {
-                                        DocumentVaultHelper.openVaultDocument(
-                                            context = context,
-                                            localPath = latestCvCert.localDocumentPath,
-                                            mimeType = latestCvCert.documentMimeType.ifBlank { "application/pdf" }
-                                        ).onFailure { err ->
-                                            onShowMessage(err.localizedMessage ?: "No PDF viewer available.")
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("view_cv_button")
-                                ) {
-                                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Open")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            val fileName = latestCvCert.documentFileName.ifBlank { "CV_Rida_Qureshi.pdf" }
+                                            cvDownloader.launch(fileName)
+                                        },
+                                        modifier = Modifier.testTag("download_cv_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FileDownload,
+                                            contentDescription = "Download CV PDF",
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            DocumentVaultHelper.openVaultDocument(
+                                                context = context,
+                                                localPath = latestCvCert.localDocumentPath,
+                                                mimeType = latestCvCert.documentMimeType.ifBlank { "application/pdf" }
+                                            ).onFailure { err ->
+                                                onShowMessage(err.localizedMessage ?: "No PDF viewer available.")
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("view_cv_button")
+                                    ) {
+                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Open")
+                                    }
                                 }
                             }
                         }
@@ -594,6 +603,22 @@ fun ProfileScreen(
                             Text("AI Shortcut")
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = {
+                            TeflPathWidgetProvider.requestPinWidget(context)
+                                .onSuccess(onShowMessage)
+                                .onFailure { onShowMessage(it.localizedMessage ?: "Add widget via Home Screen → Widgets → TEFLPath.") }
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_pin_widget_button")
+                    ) {
+                        Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pin Live Home Screen Widget")
+                    }
                 }
             }
         }
@@ -645,7 +670,7 @@ fun ProfileScreen(
             }
         }
 
-        // Privacy, Free App Info & Account Deletion (Play policy compliance)
+        // Privacy, Free App Info & Local Data Reset (Play policy compliance)
         item {
             Surface(
                 shape = MaterialTheme.shapes.large,
@@ -657,9 +682,9 @@ fun ProfileScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Privacy & Account", style = MaterialTheme.typography.titleMedium)
+                    Text("Privacy & Local Data", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "TEFLPath is free and ad-free. Manage privacy details or permanently delete your account and stored data.",
+                        text = "TEFLPath is 100% free, ad-free, and requires no sign-in. All data stays on your device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -674,27 +699,27 @@ fun ProfileScreen(
                         Text(stringResource(R.string.privacy_dialog_title))
                     }
                     OutlinedButton(
-                        onClick = { showDeleteAccountDialog = true },
-                        enabled = !isDeletingAccount,
+                        onClick = { showClearDataDialog = true },
+                        enabled = !isClearingData,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("delete_account_button")
+                            .testTag("clear_data_button")
                     ) {
-                        if (isDeletingAccount) {
+                        if (isClearingData) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.error
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Deleting account...")
+                            Text("Clearing data...")
                         } else {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.delete_account_label))
+                            Text(stringResource(R.string.clear_data_label))
                         }
                     }
                 }
@@ -716,27 +741,27 @@ fun ProfileScreen(
         PrivacyInfoDialog(onDismiss = { showPrivacyDialog = false })
     }
 
-    if (showDeleteAccountDialog) {
+    if (showClearDataDialog) {
         AlertDialog(
-            onDismissRequest = { showDeleteAccountDialog = false },
-            title = { Text(stringResource(R.string.delete_account_confirm_title)) },
-            text = { Text(stringResource(R.string.delete_account_confirm_body)) },
+            onDismissRequest = { showClearDataDialog = false },
+            title = { Text(stringResource(R.string.clear_data_confirm_title)) },
+            text = { Text(stringResource(R.string.clear_data_confirm_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showDeleteAccountDialog = false
-                        onDeleteAccount()
+                        showClearDataDialog = false
+                        onClearAllData()
                     },
-                    modifier = Modifier.testTag("confirm_delete_account_button")
+                    modifier = Modifier.testTag("confirm_clear_data_button")
                 ) {
                     Text(
-                        text = stringResource(R.string.delete_account_confirm_button),
+                        text = stringResource(R.string.clear_data_confirm_button),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                TextButton(onClick = { showClearDataDialog = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             }

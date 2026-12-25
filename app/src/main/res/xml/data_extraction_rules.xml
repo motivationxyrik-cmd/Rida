@@ -3,10 +3,8 @@
     <cloud-backup>
         <!-- Keep uploaded certificates, CV copies, and passport scans strictly on-device -->
         <exclude domain="file" path="vault/" />
-        <exclude domain="sharedpref" path="com.google.firebase.appcheck.debug.store." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="vault/" />
-        <exclude domain="sharedpref" path="com.google.firebase.appcheck.debug.store." />
     </device-transfer>
 </data-extraction-rules>

@@ -11,8 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.core.JobNotificationHelper
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.widget.TeflPathWidgetProvider
 import java.util.concurrent.TimeUnit
 
 class JobMatchWorker(
@@ -21,27 +20,22 @@ class JobMatchWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val currentUser = Firebase.auth.currentUser ?: return Result.success()
-        val uid = currentUser.uid
         val prefsStore = PrefsStore(applicationContext)
         val prefs = prefsStore.getSnapshot()
         if (!prefs.alertsEnabled && !prefs.aiJobManagerEnabled) {
             return Result.success()
         }
 
-        val repo = FirestoreRepository(applicationContext)
-        val profile = repo.getProfileOnce(uid).getOrNull() ?: UserProfile(
-            userId = uid,
-            fullName = currentUser.displayName ?: "TEFL Educator"
-        )
-        val certs = repo.getCertificationsOnce(uid).getOrDefault(emptyList())
+        val repo = LocalRepository(applicationContext)
+        val profile = repo.getProfileOnce().getOrNull() ?: UserProfile()
+        val certs = repo.getCertificationsOnce().getOrDefault(emptyList())
 
         val fetchResult = JobFeedService.fetchMatchedJobs(profile, certs)
         if (fetchResult.jobs.isEmpty()) {
             return if (fetchResult.sourcesSucceeded == 0) Result.retry() else Result.success()
         }
 
-        val newlyAdded = repo.upsertFetchedJobs(uid, fetchResult.jobs).getOrElse {
+        val newlyAdded = repo.upsertFetchedJobs(fetchResult.jobs).getOrElse {
             Log.w(TAG, "Failed saving background matches: ${it.message}")
             return Result.retry()
         }
@@ -53,15 +47,25 @@ class JobMatchWorker(
             ai.quickReviewNewJobs(profile, certs, newlyAdded)
                 .onSuccess { reviews ->
                     reviewedCount = reviews.size
-                    repo.applyAiReviews(uid, reviews)
+                    repo.applyAiReviews(reviews)
                     topVerdictLabel = reviews.maxByOrNull { it.priorityRank }?.verdict?.label
                 }
                 .onFailure { err ->
-                    Log.w(TAG, "Background AI quick-review skipped: ${err.message}")
+                    Log.w(TAG, "Background quick-review skipped: ${err.message}")
                 }
         }
 
         prefsStore.recordFetch(System.currentTimeMillis(), reviewedCount)
+
+        val allJobs = repo.getMatchedJobsOnce().getOrDefault(emptyList())
+        val unseenCount = allJobs.count { !it.seen }
+        TeflPathWidgetProvider.updateSnapshot(
+            context = applicationContext,
+            matchedCount = allJobs.size,
+            unseenCount = unseenCount,
+            appsCount = (repo.countAllLocalItems().getOrDefault(0) - allJobs.size - certs.size - 1).coerceAtLeast(0),
+            aiManagerOn = profile.aiJobManagerEnabled
+        )
 
         if (profile.alertsEnabled) {
             val qualifying = newlyAdded.filter { it.matchScore >= profile.minMatchScore }

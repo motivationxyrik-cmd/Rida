@@ -6,10 +6,6 @@
     <string name="nav_dashboard">Tracker</string>
     <string name="nav_assistant">Assistant</string>
     <string name="nav_profile">Vault</string>
-    <string name="auth_title">Teach the world with clarity.</string>
-    <string name="auth_subtitle">Automatic TEFL job matching, match alerts, a credential vault, and an AI assistant powered by your CV.</string>
-    <string name="sign_in_google">Sign in with Google</string>
-    <string name="sign_out">Sign out</string>
     <string name="fetch_jobs_now">Fetch Matches</string>
     <string name="enable_alerts">Enable Match Alerts</string>
     <string name="upload_document">Upload Document</string>
@@ -17,11 +13,14 @@
     <string name="privacy_notice_label">Privacy &amp; Data Notice</string>
     <string name="privacy_dialog_title">Privacy &amp; Free App Info</string>
     <string name="privacy_dialog_close">Close</string>
-    <string name="delete_account_label">Delete Account &amp; Data</string>
-    <string name="delete_account_confirm_title">Delete your account &amp; data?</string>
-    <string name="delete_account_confirm_body">This permanently removes your profile, certification records, job matches, application tracker, and on-device vault files. This cannot be undone.</string>
-    <string name="delete_account_confirm_button">Delete Permanently</string>
+    <string name="clear_data_label">Clear All Local Data</string>
+    <string name="clear_data_confirm_title">Clear all local data?</string>
+    <string name="clear_data_confirm_body">This permanently removes your profile, certification records, job matches, application tracker, and on-device vault files from this device. This cannot be undone.</string>
+    <string name="clear_data_confirm_button">Clear Permanently</string>
     <string name="cancel">Cancel</string>
     <string name="add_to_home_screen">Add App to Home Screen</string>
     <string name="add_to_home_short">Add to Home</string>
+    <string name="widget_description">Track matched TEFL jobs, applications, and AI Job Manager status right on your home screen.</string>
+    <string name="export_report">Save Report</string>
+    <string name="pin_widget">Add Widget</string>
 </resources>
