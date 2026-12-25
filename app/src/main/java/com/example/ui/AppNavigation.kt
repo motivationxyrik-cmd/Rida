@@ -1,5 +1,8 @@
 package com.example.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -282,6 +285,28 @@ private fun AuthenticatedShell(
                         onToggleAiManager = { enabled -> vm.toggleAiJobManager(context, enabled) },
                         onGeneratePacket = { target -> vm.generatePacketFor(target) },
                         onSavePacket = { applied -> vm.savePacketAsApplication(applied) },
+                        onOpenApplication = { url ->
+                            val uri = Uri.parse(url)
+                            if (uri.scheme !in setOf("http", "https", "mailto")) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("This application link is invalid.")
+                                }
+                            } else {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                } catch (_: ActivityNotFoundException) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("No app is available to open this application link.")
+                                    }
+                                } catch (error: SecurityException) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            error.localizedMessage ?: "Unable to open the application link."
+                                        )
+                                    }
+                                }
+                            }
+                        },
                         onClearPacket = { vm.clearActivePacket() },
                         onSendChat = { msg -> vm.sendCoachMessage(msg) },
                         onGoToVault = { vm.selectTab(3) }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -38,6 +39,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,6 +73,7 @@ fun AssistantScreen(
     onToggleAiManager: (Boolean) -> Unit,
     onGeneratePacket: (PacketTarget) -> Unit,
     onSavePacket: (markAsApplied: Boolean) -> Unit,
+    onOpenApplication: (String) -> Unit,
     onClearPacket: () -> Unit,
     onSendChat: (String) -> Unit,
     onGoToVault: () -> Unit,
@@ -194,6 +197,7 @@ fun AssistantScreen(
                         state = state,
                         onGeneratePacket = onGeneratePacket,
                         onSavePacket = onSavePacket,
+                        onOpenApplication = onOpenApplication,
                         onClearPacket = onClearPacket
                     )
                 }
@@ -278,12 +282,15 @@ private fun AutoApplyPacketSection(
     state: AssistantUiState,
     onGeneratePacket: (PacketTarget) -> Unit,
     onSavePacket: (Boolean) -> Unit,
+    onOpenApplication: (String) -> Unit,
     onClearPacket: () -> Unit
 ) {
     var customTitle by remember { mutableStateOf("") }
     var customSchool by remember { mutableStateOf("") }
     var customLocation by remember { mutableStateOf("Remote") }
     var customDesc by remember { mutableStateOf("") }
+    var showOpenConfirmation by remember { mutableStateOf(false) }
+    var showAppliedConfirmation by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (matchedJobs.isNotEmpty() && state.activePacket == null) {
@@ -440,12 +447,24 @@ private fun AutoApplyPacketSection(
                             modifier = Modifier.weight(1f)
                         ) { Text("Save Draft") }
                         Button(
-                            onClick = { onSavePacket(true) },
-                            modifier = Modifier
-                                .weight(1.2f)
-                                .testTag("mark_applied_button")
-                        ) { Text("Mark Applied") }
+                            onClick = { showOpenConfirmation = true },
+                            enabled = target.applyUrl.isNotBlank(),
+                            modifier = Modifier.weight(1.2f)
+                        ) { Text("Open Application") }
                     }
+                    if (target.applyUrl.isBlank()) {
+                        Text(
+                            "No application link was provided. You can still save this draft and apply through the employer.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showAppliedConfirmation = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mark_applied_button")
+                    ) { Text("Confirm I Submitted") }
                     OutlinedButton(onClick = onClearPacket, modifier = Modifier.fillMaxWidth()) {
                         Text("Draft Another Job")
                     }
@@ -515,6 +534,51 @@ private fun AutoApplyPacketSection(
                     }
                 }
             }
+        }
+
+        if (showOpenConfirmation && target != null) {
+            AlertDialog(
+                onDismissRequest = { showOpenConfirmation = false },
+                title = { Text("Review and apply") },
+                text = {
+                    Text(
+                        "TEFLPath prepared your application materials but will not submit them. " +
+                            "Review the cover letter, then continue to the employer's application page to make any changes and submit yourself."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showOpenConfirmation = false
+                            onOpenApplication(target.applyUrl)
+                        }
+                    ) { Text("Continue to employer") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showOpenConfirmation = false }) { Text("Cancel") }
+                }
+            )
+        }
+
+        if (showAppliedConfirmation && target != null) {
+            AlertDialog(
+                onDismissRequest = { showAppliedConfirmation = false },
+                title = { Text("Confirm application submitted") },
+                text = {
+                    Text("Only mark this application as applied if you completed and submitted it on the employer's site.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showAppliedConfirmation = false
+                            onSavePacket(true)
+                        }
+                    ) { Text("Yes, mark applied") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAppliedConfirmation = false }) { Text("Not yet") }
+                }
+            )
         }
     }
 }
