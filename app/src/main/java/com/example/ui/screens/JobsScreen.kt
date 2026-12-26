@@ -48,6 +48,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,6 +59,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,21 +82,35 @@ import com.example.R
 import com.example.core.HomeScreenShortcutHelper
 import com.example.core.JobNotificationHelper
 import com.example.data.AiVerdict
+import com.example.data.DirectoryLink
+import com.example.data.JobFeedService
 import com.example.data.MatchedJob
+import com.example.data.OpportunityCategory
+import com.example.data.OpportunityDirectory
 import com.example.data.TeflLevel
+import com.example.data.TeflSiteAccount
 import com.example.data.UserProfile
 import com.example.data.WorkMode
 import com.example.ui.FetchStatusState
 import com.example.ui.StreamUiState
 import com.example.ui.components.AiVerdictBadge
+import com.example.ui.components.CategoryPill
+import com.example.ui.components.DirectoryFilter
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MatchScoreRing
+import com.example.ui.components.TeflSitesSyncCard
+import com.example.ui.components.TeflSitesSyncSheet
+import com.example.ui.components.directorySectionItems
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private enum class JobFilter(val label: String) {
     ALL("All"),
+    TEACHING("Teaching"),
+    CALL_CENTER("Call Center"),
+    HR("HR"),
+    TARGET_COUNTRIES("Top 5 Countries"),
     STRONG_FIT("Strong Fit"),
     NEW("New"),
     REMOTE("Remote"),
@@ -113,11 +131,23 @@ fun JobsScreen(
     onSaveJob: (MatchedJob) -> Unit,
     onAiApply: (MatchedJob) -> Unit,
     onMarkSeen: (MatchedJob) -> Unit,
+    onSaveDirectoryLink: (DirectoryLink) -> Unit = {},
+    onDraftDirectoryLink: (DirectoryLink) -> Unit = {},
+    connectedTeflSites: Set<String> = emptySet(),
+    onToggleConnectedSite: (TeflSiteAccount) -> Unit = {},
+    onSaveTeflSite: (TeflSiteAccount) -> Unit = {},
+    onDraftTeflSite: (TeflSiteAccount) -> Unit = {},
+    online24x7FastMode: Boolean = true,
+    onToggleOnline24x7: (Boolean) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var viewModeIndex by remember { mutableIntStateOf(0) }
     var activeFilter by remember { mutableStateOf(JobFilter.ALL) }
+    var directoryFilter by remember { mutableStateOf(DirectoryFilter.ALL) }
+    var directoryQuery by remember { mutableStateOf("") }
+    var showTeflSitesSheet by remember { mutableStateOf(false) }
     var inspectedJob by remember { mutableStateOf<MatchedJob?>(null) }
     var hasNotifPermission by remember {
         mutableStateOf(JobNotificationHelper.hasNotificationPermission(context))
@@ -134,10 +164,46 @@ fun JobsScreen(
     val pendingReviewCount = remember(allJobs) { allJobs.count { !it.aiReviewed } }
     val unseenCount = remember(allJobs) { allJobs.count { !it.seen } }
 
+    val allDirectoryLinks = remember { OpportunityDirectory.allLinks }
+    val filteredDirectoryLinks by remember(allDirectoryLinks, directoryFilter, directoryQuery) {
+        derivedStateOf {
+            val q = directoryQuery.trim().lowercase(Locale.US)
+            allDirectoryLinks.filter { link ->
+                val matchesCat = when (directoryFilter) {
+                    DirectoryFilter.ALL -> true
+                    DirectoryFilter.SCHOLARSHIP -> link.category == OpportunityCategory.SCHOLARSHIP
+                    DirectoryFilter.TEACHING -> link.category == OpportunityCategory.TEACHING
+                    DirectoryFilter.CALL_CENTER -> link.category == OpportunityCategory.CALL_CENTER
+                    DirectoryFilter.HR -> link.category == OpportunityCategory.HR
+                    DirectoryFilter.TARGET_COUNTRIES -> link.isPriorityCountry
+                }
+                val matchesQuery = q.isEmpty() ||
+                    link.title.lowercase(Locale.US).contains(q) ||
+                    link.organization.lowercase(Locale.US).contains(q) ||
+                    link.region.lowercase(Locale.US).contains(q) ||
+                    link.notes.lowercase(Locale.US).contains(q) ||
+                    link.category.label.lowercase(Locale.US).contains(q)
+                matchesCat && matchesQuery
+            }
+        }
+    }
+
     val filteredJobs by remember(allJobs, activeFilter) {
         derivedStateOf {
             when (activeFilter) {
                 JobFilter.ALL -> allJobs
+                JobFilter.TEACHING -> allJobs.filter {
+                    OpportunityCategory.fromRaw(it.category) == OpportunityCategory.TEACHING
+                }
+                JobFilter.CALL_CENTER -> allJobs.filter {
+                    OpportunityCategory.fromRaw(it.category) == OpportunityCategory.CALL_CENTER
+                }
+                JobFilter.HR -> allJobs.filter {
+                    OpportunityCategory.fromRaw(it.category) == OpportunityCategory.HR
+                }
+                JobFilter.TARGET_COUNTRIES -> allJobs.filter {
+                    JobFeedService.detectTargetCountry(it.title, it.location, it.description) != null
+                }
                 JobFilter.STRONG_FIT -> allJobs.filter {
                     AiVerdict.fromRaw(it.aiVerdict) == AiVerdict.STRONG_FIT || it.matchScore >= 80L
                 }
@@ -205,16 +271,16 @@ fun JobsScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Matched TEFL Jobs",
+                        text = "Matched Jobs & MS",
                         style = MaterialTheme.typography.headlineLarge,
                         color = Color.White
                     )
                     Spacer(Modifier.height(4.dp))
                     val updatedLabel = if (lastFetchEpochMs > 0L) {
                         val fmt = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
-                        "Last sync: ${fmt.format(Date(lastFetchEpochMs))}"
+                        "Teaching, Call Center, HR & MS • ${fmt.format(Date(lastFetchEpochMs))}"
                     } else {
-                        "Live feed ready to scan remote & global roles"
+                        "English Teaching, Call Center, HR & MS • China, UAE, Korea, PK, UK"
                     }
                     Text(
                         text = updatedLabel,
@@ -284,6 +350,51 @@ fun JobsScreen(
             }
         }
 
+        // Switcher between Live Matches and 128 Official Directory Links
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = viewModeIndex == 0,
+                    onClick = { viewModeIndex = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2),
+                    modifier = Modifier.testTag("jobs_tab_live")
+                ) {
+                    Text("Live Matches (${allJobs.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                SegmentedButton(
+                    selected = viewModeIndex == 1,
+                    onClick = { viewModeIndex = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    modifier = Modifier.testTag("jobs_tab_directory")
+                ) {
+                    Text("${OpportunityDirectory.totalCount} Links", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        // Featured Teacher Record & Authentic TEFL/TESL Sites Hub
+        item(key = "jobs_tefl_sites_hub") {
+            TeflSitesSyncCard(
+                userEmail = profile.email,
+                connectedIds = connectedTeflSites,
+                onOpenHub = { showTeflSitesSheet = true },
+                onShowMessage = onShowMessage
+            )
+        }
+
+        if (viewModeIndex == 1) {
+            directorySectionItems(
+                allLinks = allDirectoryLinks,
+                filteredLinks = filteredDirectoryLinks,
+                activeFilter = directoryFilter,
+                query = directoryQuery,
+                onFilterChange = { directoryFilter = it },
+                onQueryChange = { directoryQuery = it },
+                onSaveLink = onSaveDirectoryLink,
+                onDraftLink = onDraftDirectoryLink,
+                onShowMessage = onShowMessage
+            )
+        } else {
         // AI Job Manager Automation Control Card
         item {
             Surface(
@@ -367,6 +478,33 @@ fun JobsScreen(
                                         modifier = Modifier.testTag("auto_review_switch")
                                     )
                                 }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = "24/7 Online Auto-Search (~15 min)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (online24x7FastMode) {
+                                            "Active • Auto-scans & prepares drafts whenever online"
+                                        } else {
+                                            "Using ${profile.autoFetchHours}h background schedule"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = online24x7FastMode,
+                                    onCheckedChange = onToggleOnline24x7,
+                                    modifier = Modifier.testTag("online_24x7_switch")
+                                )
                             }
                             if (pendingReviewCount > 0) {
                                 Spacer(Modifier.height(6.dp))
@@ -542,6 +680,19 @@ fun JobsScreen(
                 }
             }
         }
+        }
+    }
+
+    if (showTeflSitesSheet) {
+        TeflSitesSyncSheet(
+            userEmail = profile.email,
+            connectedIds = connectedTeflSites,
+            onToggleConnected = onToggleConnectedSite,
+            onSaveSite = onSaveTeflSite,
+            onDraftSite = onDraftTeflSite,
+            onShowMessage = onShowMessage,
+            onDismiss = { showTeflSitesSheet = false }
+        )
     }
 
     inspectedJob?.let { job ->
@@ -566,6 +717,8 @@ fun JobsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(Modifier.height(6.dp))
+                        CategoryPill(category = OpportunityCategory.fromRaw(job.category))
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -681,16 +834,23 @@ private fun JobMatchCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = listOfNotNull(
-                            job.requiredCert.takeIf { it.isNotBlank() },
-                            WorkMode.fromRaw(job.workMode).label,
-                            job.salaryText.takeIf { it.isNotBlank() },
-                            job.source.takeIf { it.isNotBlank() }
-                        ).joinToString(" • "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CategoryPill(category = OpportunityCategory.fromRaw(job.category))
+                        Text(
+                            text = listOfNotNull(
+                                WorkMode.fromRaw(job.workMode).label,
+                                job.salaryText.takeIf { it.isNotBlank() },
+                                job.source.takeIf { it.isNotBlank() }
+                            ).joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (job.applyUrl.isNotBlank()) {
                     IconButton(onClick = onOpenExternal) {

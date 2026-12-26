@@ -122,12 +122,25 @@ private fun MainAppShell(initialTab: Int) {
 
     val activeProfile = (profileState as? StreamUiState.Success)?.data ?: UserProfile()
 
-    LaunchedEffect(activeProfile.alertsEnabled, activeProfile.aiJobManagerEnabled, activeProfile.autoFetchHours) {
+    LaunchedEffect(
+        activeProfile.alertsEnabled,
+        activeProfile.aiJobManagerEnabled,
+        activeProfile.autoFetchHours,
+        prefs.online24x7FastMode
+    ) {
+        val enabled = prefs.online24x7FastMode || activeProfile.alertsEnabled || activeProfile.aiJobManagerEnabled
         JobMatchScheduler.schedulePeriodic(
             context = context.applicationContext,
             intervalHours = activeProfile.autoFetchHours,
-            enabled = activeProfile.alertsEnabled || activeProfile.aiJobManagerEnabled
+            enabled = enabled,
+            online24x7FastMode = prefs.online24x7FastMode
         )
+        if (enabled && prefs.online24x7FastMode) {
+            JobMatchScheduler.triggerIfStaleOnline(
+                context = context.applicationContext,
+                lastFetchEpochMs = prefs.lastFetchEpochMs
+            )
+        }
     }
 
     LaunchedEffect(profileState is StreamUiState.Success, certsState is StreamUiState.Success) {
@@ -207,6 +220,14 @@ private fun MainAppShell(initialTab: Int) {
                         onSaveJob = { job -> vm.quickSaveJob(job) },
                         onAiApply = { job -> vm.launchAiApplyForJob(job) },
                         onMarkSeen = { job -> vm.markJobSeen(job) },
+                        onSaveDirectoryLink = { link -> vm.saveDirectoryLink(link) },
+                        onDraftDirectoryLink = { link -> vm.launchAiApplyForDirectoryLink(link) },
+                        connectedTeflSites = prefs.connectedTeflSites,
+                        onToggleConnectedSite = { site -> vm.toggleConnectedTeflSite(site.id, site.name) },
+                        onSaveTeflSite = { site -> vm.saveTeflSiteToTracker(site) },
+                        onDraftTeflSite = { site -> vm.draftForTeflSite(site) },
+                        online24x7FastMode = prefs.online24x7FastMode,
+                        onToggleOnline24x7 = { enabled -> vm.toggleOnline24x7FastMode(context, enabled) },
                         onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                     )
                     1 -> DashboardScreen(
@@ -241,6 +262,8 @@ private fun MainAppShell(initialTab: Int) {
                         matchedJobs = matchedJobsList,
                         state = assistantState,
                         onToggleAiManager = { enabled -> vm.toggleAiJobManager(context, enabled) },
+                        onToggleDailyAutoPrep = { enabled -> vm.toggleDailyAutoPrep(context, enabled) },
+                        onRunDailyAutoPrep = { vm.runDailyAutoPrepNow(context) },
                         onGeneratePacket = { target -> vm.generatePacketFor(target) },
                         onSavePacket = { applied -> vm.savePacketAsApplication(applied) },
                         onClearPacket = { vm.clearActivePacket() },
@@ -256,6 +279,12 @@ private fun MainAppShell(initialTab: Int) {
                         onToggleVerified = { cert -> vm.toggleCertificationVerified(cert) },
                         onDeleteCertification = { cert -> vm.deleteCertification(context, cert) },
                         onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        connectedTeflSites = prefs.connectedTeflSites,
+                        onToggleConnectedSite = { site -> vm.toggleConnectedTeflSite(site.id, site.name) },
+                        onSaveTeflSite = { site -> vm.saveTeflSiteToTracker(site) },
+                        onDraftTeflSite = { site -> vm.draftForTeflSite(site) },
+                        online24x7FastMode = prefs.online24x7FastMode,
+                        onToggleOnline24x7 = { enabled -> vm.toggleOnline24x7FastMode(context, enabled) },
                         isClearingData = isClearingData,
                         onClearAllData = { vm.clearAllLocalData(context) }
                     )

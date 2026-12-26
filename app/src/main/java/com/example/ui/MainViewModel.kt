@@ -15,11 +15,14 @@ import com.example.data.AutomationPrefs
 import com.example.data.CertCategory
 import com.example.data.Certification
 import com.example.data.ChatMessage
+import com.example.data.DirectoryLink
 import com.example.data.JobApplication
 import com.example.data.JobFeedService
 import com.example.data.JobMatchScheduler
 import com.example.data.LocalRepository
 import com.example.data.MatchedJob
+import com.example.data.OpportunityCategory
+import com.example.data.OpportunityDirectory
 import com.example.data.PrefsStore
 import com.example.data.TeflLevel
 import com.example.data.UserProfile
@@ -59,7 +62,8 @@ data class PacketTarget(
     val source: String = "Manual",
     val requiredCert: String = "TEFL 120h",
     val matchScore: Int = 75,
-    val description: String = ""
+    val description: String = "",
+    val category: OpportunityCategory = OpportunityCategory.TEACHING
 )
 
 data class AssistantUiState(
@@ -109,6 +113,12 @@ class MainViewModel(
     val isDownloadingOffline: StateFlow<Boolean> = _isDownloadingOffline.asStateFlow()
 
     private var bundledCvSyncAttempted = false
+
+    init {
+        viewModelScope.launch {
+            repository.pruneNonEnglishJobs { JobFeedService.isEnglishBasedJob(it.title, it.description) }
+        }
+    }
 
     val automationPrefs: StateFlow<AutomationPrefs> = prefsStore.prefsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AutomationPrefs())
@@ -189,7 +199,9 @@ class MainViewModel(
         viewModelScope.launch {
             val profile = currentProfile()
             val certs = currentCerts()
-            _fetchStatus.value = FetchStatusState(isFetching = true, lastMessage = "Scanning TEFL boards...")
+            _fetchStatus.value = FetchStatusState(isFetching = true, lastMessage = "Scanning English teaching boards...")
+
+            repository.pruneNonEnglishJobs { JobFeedService.isEnglishBasedJob(it.title, it.description) }
 
             val fetchResult = JobFeedService.fetchMatchedJobs(profile, certs)
             if (fetchResult.sourcesSucceeded == 0) {
@@ -309,15 +321,238 @@ class MainViewModel(
         saveProfile(context, updated, if (enabled) "Auto-review enabled for new jobs" else "Auto-review paused")
     }
 
+    fun toggleDailyAutoPrep(context: Context, enabled: Boolean) {
+        val updated = currentProfile().copy(dailyAutoPrepEnabled = enabled)
+        saveProfile(
+            context,
+            updated,
+            if (enabled) "Daily Auto-Prep Assistant turned ON" else "Daily Auto-Prep Assistant paused"
+        )
+    }
+
+    fun toggleOnline24x7FastMode(context: Context, enabled: Boolean) {
+        val profile = currentProfile()
+        viewModelScope.launch {
+            prefsStore.setOnline24x7FastMode(enabled)
+            JobMatchScheduler.schedulePeriodic(
+                context = context.applicationContext,
+                intervalHours = profile.autoFetchHours,
+                enabled = enabled || profile.alertsEnabled || profile.aiJobManagerEnabled,
+                online24x7FastMode = enabled
+            )
+            if (enabled) {
+                JobMatchScheduler.triggerIfStaleOnline(context.applicationContext, 0L, minAgeMs = 0L)
+            }
+            toast(
+                if (enabled) "24/7 online auto-search ON (checks every ~15 min when connected)"
+                else "Switched to scheduled interval (${profile.autoFetchHours}h)"
+            )
+        }
+    }
+
+    fun runDailyAutoPrepNow(context: Context) {
+        viewModelScope.launch {
+            val profile = currentProfile()
+            val certs = currentCerts()
+            val existingKeys = repository.getApplicationsOnce().getOrDefault(emptyList())
+                .map { it.externalJobKey }
+                .filter { it.isNotBlank() }
+                .toMutableSet()
+
+            var drafted = 0
+            // 1. Draft up to 3 top live jobs not yet in Tracker
+            val jobCandidates = currentJobs()
+                .filter { !it.applied && it.externalKey !in existingKeys }
+                .sortedByDescending { it.matchScore }
+                .take(3)
+
+            for (job in jobCandidates) {
+                val category = OpportunityCategory.fromRaw(job.category)
+                aiAssistant.generateApplicationPacket(
+                    profile = profile,
+                    certifications = certs,
+                    jobTitle = job.title,
+                    schoolName = job.company,
+                    location = job.location,
+                    workMode = WorkMode.fromRaw(job.workMode).label,
+                    jobDescription = job.description,
+                    category = category
+                ).onSuccess { packet ->
+                    repository.saveApplication(
+                        JobApplication(
+                            externalJobKey = job.externalKey,
+                            jobTitle = job.title,
+                            schoolName = job.company,
+                            location = job.location,
+                            workMode = job.workMode,
+                            salaryText = job.salaryText,
+                            applyUrl = job.applyUrl,
+                            source = "Daily Auto-Prep",
+                            requiredCert = job.requiredCert,
+                            matchScore = packet.readinessScore.toLong(),
+                            status = ApplicationStatus.DRAFTING.name,
+                            coverLetter = packet.coverLetter,
+                            tailoredPitch = packet.tailoredPitch,
+                            notes = "Auto-prepared draft (${category.label}). Open portal link to submit, then tap Mark Applied.",
+                            category = category.name
+                        )
+                    )
+                    existingKeys.add(job.externalKey)
+                    drafted++
+                }
+            }
+
+            // 2. Draft up to 2 priority MS abroad scholarships not yet in Tracker
+            val scholarshipCandidates = OpportunityDirectory.allLinks
+                .filter { it.category == OpportunityCategory.SCHOLARSHIP && "dir_${it.id}" !in existingKeys }
+                .sortedByDescending { it.isPriorityCountry }
+                .take(2)
+
+            for (link in scholarshipCandidates) {
+                val extKey = "dir_${link.id}"
+                aiAssistant.generateApplicationPacket(
+                    profile = profile,
+                    certifications = certs,
+                    jobTitle = link.title,
+                    schoolName = link.organization,
+                    location = link.region,
+                    workMode = "Abroad",
+                    jobDescription = link.notes,
+                    category = OpportunityCategory.SCHOLARSHIP
+                ).onSuccess { packet ->
+                    repository.saveApplication(
+                        JobApplication(
+                            externalJobKey = extKey,
+                            jobTitle = link.title,
+                            schoolName = link.organization,
+                            location = link.region,
+                            workMode = WorkMode.ABROAD.name,
+                            applyUrl = link.url,
+                            source = "Daily Auto-Prep",
+                            requiredCert = "Degree + SOP",
+                            matchScore = packet.readinessScore.toLong(),
+                            status = ApplicationStatus.DRAFTING.name,
+                            coverLetter = packet.coverLetter,
+                            tailoredPitch = packet.tailoredPitch,
+                            notes = "Auto-prepared MS Scholarship draft. Open official portal to submit, then tap Mark Applied.",
+                            category = OpportunityCategory.SCHOLARSHIP.name
+                        )
+                    )
+                    existingKeys.add(extKey)
+                    drafted++
+                }
+            }
+
+            prefsStore.recordFetch(System.currentTimeMillis(), drafted)
+            toast(
+                if (drafted > 0) "Daily Auto-Prep drafted $drafted items into Tracker (Ready to Submit)."
+                else "All top jobs & scholarships already have drafts in Tracker."
+            )
+            if (drafted > 0) _selectedTab.value = 1
+        }
+    }
+
+    fun saveDirectoryLink(link: DirectoryLink) {
+        viewModelScope.launch {
+            val app = JobApplication(
+                externalJobKey = "dir_${link.id}",
+                jobTitle = link.title,
+                schoolName = link.organization,
+                location = link.region,
+                workMode = if (link.region.contains("Remote", true)) WorkMode.REMOTE.name else WorkMode.ABROAD.name,
+                applyUrl = link.url,
+                source = "${OpportunityDirectory.totalCount} Links Directory",
+                requiredCert = if (link.category == OpportunityCategory.SCHOLARSHIP) "Degree + SOP" else link.category.label,
+                matchScore = if (link.isPriorityCountry) 88L else 76L,
+                status = ApplicationStatus.SAVED.name,
+                notes = link.notes,
+                category = link.category.name
+            )
+            repository.saveApplication(app)
+                .onSuccess { toast("Saved to Tracker") }
+                .onFailure { toast("Save failed: ${it.localizedMessage}") }
+        }
+    }
+
+    fun launchAiApplyForDirectoryLink(link: DirectoryLink) {
+        val target = PacketTarget(
+            externalJobKey = "dir_${link.id}",
+            jobTitle = link.title,
+            schoolName = link.organization,
+            location = link.region,
+            workMode = if (link.region.contains("Remote", true)) WorkMode.REMOTE else WorkMode.ABROAD,
+            applyUrl = link.url,
+            source = "128+ Directory",
+            requiredCert = if (link.category == OpportunityCategory.SCHOLARSHIP) "Degree + SOP" else link.category.label,
+            matchScore = if (link.isPriorityCountry) 88 else 76,
+            description = link.notes,
+            category = link.category
+        )
+        _selectedTab.value = 2
+        generatePacketFor(target)
+    }
+
+    fun toggleConnectedTeflSite(siteId: String, siteName: String) {
+        viewModelScope.launch {
+            val connected = prefsStore.toggleConnectedTeflSite(siteId)
+            toast(
+                if (connected) "Marked $siteName as connected"
+                else "Removed $siteName from connected checklist"
+            )
+        }
+    }
+
+    fun saveTeflSiteToTracker(site: com.example.data.TeflSiteAccount) {
+        viewModelScope.launch {
+            val app = JobApplication(
+                externalJobKey = "tefl_${site.id}",
+                jobTitle = "${site.name} (${site.modeLabel})",
+                schoolName = site.name,
+                location = site.region,
+                workMode = if (site.modeLabel.equals("Online", ignoreCase = true)) WorkMode.REMOTE.name else WorkMode.ABROAD.name,
+                applyUrl = site.url,
+                source = "TEFL/TESL Hub",
+                requiredCert = "TEFL / TESOL",
+                matchScore = if (site.isFeatured) 92L else 82L,
+                status = ApplicationStatus.SAVED.name,
+                notes = "${site.authHint} • ${site.notes}",
+                category = OpportunityCategory.TEACHING.name
+            )
+            repository.saveApplication(app)
+                .onSuccess { toast("Saved ${site.name} to Tracker") }
+                .onFailure { toast("Save failed: ${it.localizedMessage}") }
+        }
+    }
+
+    fun draftForTeflSite(site: com.example.data.TeflSiteAccount) {
+        val target = PacketTarget(
+            externalJobKey = "tefl_${site.id}",
+            jobTitle = "English Teacher — ${site.name} (${site.modeLabel})",
+            schoolName = site.name,
+            location = site.region,
+            workMode = if (site.modeLabel.equals("Online", ignoreCase = true)) WorkMode.REMOTE else WorkMode.ABROAD,
+            applyUrl = site.url,
+            source = "TEFL/TESL Hub",
+            requiredCert = "TEFL / TESOL",
+            matchScore = if (site.isFeatured) 92 else 82,
+            description = "${site.authHint}. ${site.notes}",
+            category = OpportunityCategory.TEACHING
+        )
+        _selectedTab.value = 2
+        generatePacketFor(target)
+    }
+
     fun saveProfile(context: Context, profile: UserProfile, successMessage: String = "Profile saved") {
         viewModelScope.launch {
             repository.upsertProfile(profile)
                 .onSuccess {
                     prefsStore.syncFromProfile(profile)
+                    val fastMode = prefsStore.getSnapshot().online24x7FastMode
                     JobMatchScheduler.schedulePeriodic(
                         context = context.applicationContext,
                         intervalHours = profile.autoFetchHours,
-                        enabled = profile.alertsEnabled || profile.aiJobManagerEnabled
+                        enabled = fastMode || profile.alertsEnabled || profile.aiJobManagerEnabled,
+                        online24x7FastMode = fastMode
                     )
                     toast(successMessage)
                 }
@@ -523,7 +758,8 @@ class MainViewModel(
                 requiredCert = job.requiredCert,
                 matchScore = job.matchScore,
                 status = ApplicationStatus.SAVED.name,
-                notes = if (job.aiReviewSummary.isNotBlank()) "Review Note: ${job.aiReviewSummary}" else ""
+                notes = if (job.aiReviewSummary.isNotBlank()) "Review Note: ${job.aiReviewSummary}" else "",
+                category = job.category
             )
             repository.saveApplication(app)
                 .onSuccess { toast("Saved to Tracker") }
@@ -605,7 +841,8 @@ class MainViewModel(
             source = job.source,
             requiredCert = job.requiredCert,
             matchScore = job.matchScore.toInt(),
-            description = job.description
+            description = job.description,
+            category = OpportunityCategory.fromRaw(job.category)
         )
         _selectedTab.value = 2
         generatePacketFor(target)
@@ -628,7 +865,8 @@ class MainViewModel(
                 schoolName = target.schoolName,
                 location = target.location,
                 workMode = target.workMode.label,
-                jobDescription = target.description
+                jobDescription = target.description,
+                category = target.category
             ).onSuccess { packet ->
                 _assistantState.update {
                     it.copy(isGeneratingPacket = false, activePacket = packet)
@@ -668,7 +906,8 @@ class MainViewModel(
                 coverLetter = packet.coverLetter,
                 tailoredPitch = packet.tailoredPitch,
                 notes = packet.fitSummary,
-                appliedDateLabel = dateLabel
+                appliedDateLabel = dateLabel,
+                category = target.category.name
             )
             repository.saveApplication(app)
                 .onSuccess {

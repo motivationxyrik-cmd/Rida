@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -22,7 +23,9 @@ data class AutomationPrefs(
     val lastReviewCount: Int = 0,
     val lastOfflineSyncEpochMs: Long = 0L,
     val offlineItemCount: Int = 0,
-    val bundledCvSeeded: Boolean = false
+    val bundledCvSeeded: Boolean = false,
+    val connectedTeflSites: Set<String> = emptySet(),
+    val online24x7FastMode: Boolean = true
 )
 
 class PrefsStore(private val context: Context) {
@@ -35,6 +38,8 @@ class PrefsStore(private val context: Context) {
     private val keyLastOfflineSync = longPreferencesKey("last_offline_sync_epoch_ms")
     private val keyOfflineItemCount = longPreferencesKey("offline_item_count")
     private val keyBundledCvSeeded = booleanPreferencesKey("bundled_cv_seeded")
+    private val keyConnectedTeflSites = stringSetPreferencesKey("connected_tefl_sites")
+    private val keyOnline24x7FastMode = booleanPreferencesKey("online_24x7_fast_mode")
 
     val prefsFlow: Flow<AutomationPrefs> = context.teflPrefs.data.map { p ->
         AutomationPrefs(
@@ -46,7 +51,9 @@ class PrefsStore(private val context: Context) {
             lastReviewCount = (p[keyLastReviewCount] ?: 0L).toInt(),
             lastOfflineSyncEpochMs = p[keyLastOfflineSync] ?: 0L,
             offlineItemCount = (p[keyOfflineItemCount] ?: 0L).toInt(),
-            bundledCvSeeded = p[keyBundledCvSeeded] ?: false
+            bundledCvSeeded = p[keyBundledCvSeeded] ?: false,
+            connectedTeflSites = p[keyConnectedTeflSites] ?: emptySet(),
+            online24x7FastMode = p[keyOnline24x7FastMode] ?: true
         )
     }
 
@@ -78,6 +85,28 @@ class PrefsStore(private val context: Context) {
     suspend fun setBundledCvSeeded(seeded: Boolean) {
         context.teflPrefs.edit { p ->
             p[keyBundledCvSeeded] = seeded
+        }
+    }
+
+    suspend fun toggleConnectedTeflSite(siteId: String): Boolean {
+        var isNowConnected = false
+        context.teflPrefs.edit { p ->
+            val current = (p[keyConnectedTeflSites] ?: emptySet()).toMutableSet()
+            if (siteId in current) {
+                current.remove(siteId)
+                isNowConnected = false
+            } else {
+                current.add(siteId)
+                isNowConnected = true
+            }
+            p[keyConnectedTeflSites] = current
+        }
+        return isNowConnected
+    }
+
+    suspend fun setOnline24x7FastMode(enabled: Boolean) {
+        context.teflPrefs.edit { p ->
+            p[keyOnline24x7FastMode] = enabled
         }
     }
 

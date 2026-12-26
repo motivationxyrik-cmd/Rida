@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-debug-apk:
     name: Build Debug APK
@@ -86,3 +89,19 @@ jobs:
           name: TEFLPath-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish direct APK download release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk TEFLPath-debug.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest TEFLPath-debug.apk --clobber
+          else
+            gh release create latest TEFLPath-debug.apk \
+              --title "TEFLPath Android App (Latest)" \
+              --notes "Tap TEFLPath-debug.apk below to download and install TEFLPath on your Android phone." \
+              --target "${{ github.sha }}"
+          fi

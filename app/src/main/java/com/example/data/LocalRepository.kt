@@ -62,6 +62,10 @@ class LocalRepository(private val dao: TeflDao) {
     fun observeApplications(): Flow<List<JobApplication>> =
         dao.observeApplications().map { list -> list.map { it.toDomain() } }
 
+    suspend fun getApplicationsOnce(): Result<List<JobApplication>> = runCatching {
+        dao.getApplicationsOnce().map { it.toDomain() }
+    }
+
     suspend fun saveApplication(app: JobApplication): Result<String> = runCatching {
         val id = app.id.ifBlank { UUID.randomUUID().toString() }
         dao.upsertApplication(JobApplicationEntity.fromDomain(app, id))
@@ -120,6 +124,7 @@ class LocalRepository(private val dao: TeflDao) {
                     matchScore = job.matchScore.coerceIn(0L, 100L),
                     matchReasonsCsv = job.matchReasons.joinToString("|||"),
                     publishedLabel = job.publishedLabel.take(60),
+                    category = job.category,
                     updatedAtMs = System.currentTimeMillis()
                 )
                 dao.upsertMatchedJob(updated)
@@ -159,6 +164,19 @@ class LocalRepository(private val dao: TeflDao) {
             dao.getCertificationsOnce().size +
             dao.getApplicationsOnce().size +
             dao.getMatchedJobsOnce().size
+    }
+
+    suspend fun pruneNonEnglishJobs(isEnglishJob: (MatchedJob) -> Boolean): Result<Int> = runCatching {
+        val all = dao.getMatchedJobsOnce()
+        var removed = 0
+        for (entity in all) {
+            val domain = entity.toDomain()
+            if (!domain.applied && !isEnglishJob(domain)) {
+                dao.deleteMatchedJobById(entity.id)
+                removed++
+            }
+        }
+        removed
     }
 
     suspend fun clearAllLocalData(): Result<Unit> = runCatching {

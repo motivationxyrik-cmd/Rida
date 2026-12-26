@@ -69,8 +69,10 @@ import androidx.compose.ui.unit.dp
 import com.example.core.HomeScreenShortcutHelper
 import com.example.data.ApplicationStatus
 import com.example.data.JobApplication
+import com.example.data.OpportunityCategory
 import com.example.data.WorkMode
 import com.example.ui.StreamUiState
+import com.example.ui.components.CategoryPill
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MatchScoreRing
 import com.example.ui.components.StatusPill
@@ -199,6 +201,15 @@ fun DashboardScreen(
                         TeflPathWidgetProvider.requestPinWidget(context)
                             .onSuccess(onShowMessage)
                             .onFailure { onShowMessage(it.localizedMessage ?: "Add widget via Home Screen → Widgets → TEFLPath.") }
+                    },
+                    onDownloadApp = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/motivationxyrik-cmd/Rida/releases/latest"))
+                            )
+                        }.onFailure {
+                            onShowMessage("Open github.com/motivationxyrik-cmd/Rida/releases/latest to download the APK.")
+                        }
                     }
                 )
             }
@@ -422,7 +433,8 @@ private fun OfflineDownloadCard(
     onDownloadOffline: () -> Unit,
     onExportReport: () -> Unit,
     onPinHomeScreen: () -> Unit,
-    onPinWidget: () -> Unit
+    onPinWidget: () -> Unit,
+    onDownloadApp: () -> Unit
 ) {
     val isReady = lastSyncEpochMs > 0L
     val syncLabel = if (isReady) {
@@ -561,6 +573,22 @@ private fun OfflineDownloadCard(
                     Text("Add Widget", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+
+            OutlinedButton(
+                onClick = onDownloadApp,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_download_apk_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Download App (APK)")
+            }
         }
     }
 }
@@ -611,14 +639,17 @@ private fun ApplicationCard(
                     Spacer(Modifier.height(6.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         StatusPill(status = status)
+                        CategoryPill(category = OpportunityCategory.fromRaw(app.category))
                         if (app.appliedDateLabel.isNotBlank()) {
                             Text(
                                 text = app.appliedDateLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -642,12 +673,28 @@ private fun ApplicationCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (app.coverLetter.isNotBlank()) "AI cover letter attached" else "Tap to add notes or draft",
+                        text = if (app.coverLetter.isNotBlank()) "Tailored draft attached" else "Tap to add notes or draft",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    TextButton(onClick = { onAdvance(nextStatus) }) {
-                        Text("Move to ${nextStatus.label}")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (app.applyUrl.isNotBlank() && status in listOf(ApplicationStatus.SAVED, ApplicationStatus.DRAFTING)) {
+                            TextButton(
+                                onClick = onOpenUrl,
+                                modifier = Modifier.testTag("open_submit_button")
+                            ) {
+                                Text("Open & Submit")
+                            }
+                        }
+                        TextButton(onClick = { onAdvance(nextStatus) }) {
+                            Text(
+                                if (status == ApplicationStatus.DRAFTING) "Mark Applied"
+                                else "Move to ${nextStatus.label}"
+                            )
+                        }
                     }
                 }
             }

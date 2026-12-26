@@ -23,4 +23,5 @@
     <string name="widget_description">Track matched TEFL jobs, applications, and AI Job Manager status right on your home screen.</string>
     <string name="export_report">Save Report</string>
     <string name="pin_widget">Add Widget</string>
+    <string name="download_app_apk">Download App (APK)</string>
 </resources>

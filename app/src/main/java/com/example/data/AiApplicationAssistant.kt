@@ -15,67 +15,82 @@ class AiApplicationAssistant {
         schoolName: String,
         location: String,
         workMode: String,
-        jobDescription: String
+        jobDescription: String,
+        category: OpportunityCategory = OpportunityCategory.TEACHING
     ): Result<AiApplicationPacket> = runCatching {
-        delay(220)
+        delay(160)
         val teflLabel = TeflLevel.fromRaw(profile.teflLevel).label
-        val name = profile.fullName.ifBlank { "TEFL Educator" }
+        val name = profile.fullName.ifBlank { "Rida Qureshi" }
         val descLower = jobDescription.lowercase()
+        val expYears = profile.yearsExperience.coerceAtLeast(1L)
 
         val strengths = buildList {
-            if (profile.teflLevel != TeflLevel.NONE.name) {
-                add("Certified with $teflLabel")
-            }
-            if (profile.yearsExperience > 0L) {
-                add("${profile.yearsExperience}+ years of English teaching experience")
-            }
-            if (profile.hasDegree) {
-                add("University degree / postgraduate academic background")
-            }
-            if (certifications.any { it.issuer.contains("British Council", ignoreCase = true) }) {
-                add("Multiple British Council professional teaching credentials")
-            }
-            if (certifications.any { it.issuer.contains("Cambridge", ignoreCase = true) }) {
-                add("Cambridge assessment & curriculum-aligned training")
-            }
-            if (descLower.contains("igcse") || profile.cvSummaryText.contains("IGCSE", ignoreCase = true)) {
-                add("Experience with student-centered & IGCSE/HSSC instruction")
+            when (category) {
+                OpportunityCategory.SCHOLARSHIP -> {
+                    if (profile.hasDegree) add("University degree aligned with Master's admission")
+                    add("$expYears+ yrs academic & teaching leadership experience")
+                    if (certifications.size >= 3) add("${certifications.size} verified academic & professional certificates")
+                    if (profile.cvSummaryText.contains("IGCSE", ignoreCase = true)) add("International Cambridge / British Council exposure")
+                }
+                OpportunityCategory.CALL_CENTER -> {
+                    add("Strong spoken & written English proficiency")
+                    add("$expYears+ yrs active communication & problem-solving experience")
+                    add("Comfortable with Zoom, digital platforms & client records")
+                    if (profile.hasDegree) add("University-educated communication skills")
+                }
+                OpportunityCategory.HR -> {
+                    add("Student/staff records coordination & administrative leadership")
+                    add("Stage Secretary & coordinator experience from academic institutions")
+                    add("MS Word, Excel, Google Docs & virtual interviewing proficiency")
+                    if (profile.hasDegree) add("Degree & international professional training credentials")
+                }
+                OpportunityCategory.TEACHING -> {
+                    if (profile.teflLevel != TeflLevel.NONE.name) add("Certified with $teflLabel")
+                    add("$expYears+ years of English teaching experience")
+                    if (profile.hasDegree) add("University degree / postgraduate academic background")
+                    if (certifications.any { it.issuer.contains("British Council", ignoreCase = true) }) {
+                        add("Multiple British Council professional teaching credentials")
+                    }
+                    if (descLower.contains("igcse") || profile.cvSummaryText.contains("IGCSE", ignoreCase = true)) {
+                        add("Experience with student-centered & IGCSE/HSSC instruction")
+                    }
+                }
             }
         }.distinct().take(4)
 
         val gaps = buildList {
-            if (profile.cvSummaryText.isBlank()) {
-                add("Add CV highlights in Vault to personalize this draft further.")
-            }
-            if (descLower.contains("ielts") && !profile.cvSummaryText.contains("ielts", ignoreCase = true)) {
-                add("Highlight any exam-prep or IELTS familiarity if applicable.")
-            }
-            if (descLower.contains("native") && !profile.passportCountry.equals("UK", true) && !profile.passportCountry.equals("USA", true)) {
-                add("Check employer passport/visa eligibility requirements before applying.")
-            }
-            if (descLower.contains("video") || descLower.contains("demo")) {
-                add("Prepare a short 2-minute ESL intro or demo-lesson clip.")
+            if (profile.cvSummaryText.isBlank()) add("Add CV highlights in Vault to personalize this draft further.")
+            when (category) {
+                OpportunityCategory.SCHOLARSHIP -> {
+                    add("Verify official deadline, transcripts & English test (IELTS/TOEFL) requirements.")
+                    add("Attach 2 academic/employer recommendation letters before submitting.")
+                }
+                OpportunityCategory.CALL_CENTER -> {
+                    add("Confirm shift timezone, internet speed, and headset requirements.")
+                }
+                OpportunityCategory.HR -> {
+                    add("Highlight recruiting, scheduling, or Excel tracking metrics in your final submission.")
+                }
+                OpportunityCategory.TEACHING -> {
+                    if (descLower.contains("video") || descLower.contains("demo")) {
+                        add("Prepare a short 2-minute ESL intro or demo-lesson clip.")
+                    }
+                }
             }
         }.take(3)
 
-        var score = 56
-        if (profile.teflLevel != TeflLevel.NONE.name) score += 14
+        var score = 58
+        if (profile.teflLevel != TeflLevel.NONE.name) score += 12
         if (profile.hasDegree) score += 10
-        if (profile.yearsExperience >= 2L) score += 10 else if (profile.yearsExperience == 1L) score += 5
+        if (expYears >= 2L) score += 10 else score += 5
         if (certifications.size >= 3) score += 6
         if (profile.cvSummaryText.isNotBlank()) score += 4
-        score = score.coerceIn(35, 96)
+        score = score.coerceIn(40, 96)
 
         val contactFooter = buildString {
             append(name)
             if (profile.email.isNotBlank()) append("\n${profile.email}")
             if (profile.currentLocation.isNotBlank()) append("\n${profile.currentLocation}")
-        }
-
-        val tailoredPitch = buildString {
-            append("Hello $schoolName hiring team, I'm $name, an English educator holding a $teflLabel ")
-            append("with ${profile.yearsExperience.coerceAtLeast(1L)}+ years of student-centered teaching experience. ")
-            append("I'm excited to apply for the $jobTitle role ($location • $workMode) and bring engaging, structured ESL lessons to your learners.")
         }
 
         val topCertNames = certifications
@@ -84,27 +99,76 @@ class AiApplicationAssistant {
             .joinToString(", ") { it.title }
             .ifBlank { teflLabel }
 
-        val coverLetter = """
-            Dear $schoolName Hiring Team,
+        val tailoredPitch = when (category) {
+            OpportunityCategory.SCHOLARSHIP ->
+                "Statement opening: I am $name from ${profile.passportCountry.ifBlank { "Pakistan" }}, an educator with $expYears+ years of teaching experience applying for $jobTitle ($schoolName). I aim to deepen my academic research and bring global educational impact back to my community."
+            OpportunityCategory.CALL_CENTER ->
+                "Hello $schoolName hiring team, I'm $name, a fluent English communicator with $expYears+ years of live interaction, presentation, and problem-solving experience. I'm excited to apply for $jobTitle ($location • $workMode) and deliver fast, empathetic customer support."
+            OpportunityCategory.HR ->
+                "Hello $schoolName hiring team, I'm $name, bringing $expYears+ years of coordination, documentation, and people-focused leadership experience. I'm eager to apply for $jobTitle ($location • $workMode) and support your team's recruitment and operations."
+            OpportunityCategory.TEACHING ->
+                "Hello $schoolName hiring team, I'm $name, an English educator holding a $teflLabel with $expYears+ years of student-centered teaching experience. I'm excited to apply for $jobTitle ($location • $workMode) and bring engaging ESL lessons to your learners."
+        }
 
-            I am writing to express my strong interest in the $jobTitle position ($location — $workMode). With a $teflLabel certification, ${profile.yearsExperience.coerceAtLeast(1L)}+ years of classroom and virtual teaching experience, and a commitment to student-centered English instruction, I am eager to contribute to your academic team.
+        val coverLetter = when (category) {
+            OpportunityCategory.SCHOLARSHIP -> """
+                Dear $schoolName Scholarship Selection Committee,
 
-            Across my teaching experience, I have designed structured lesson plans, differentiated activities for diverse proficiency levels, and regular assessments that strengthen reading, speaking, and critical-thinking skills. My relevant credentials include: $topCertNames.
+                I am honored to submit my application for the $jobTitle ($location). As a dedicated educator and graduate from ${profile.passportCountry.ifBlank { "Pakistan" }} with $expYears+ years of classroom and virtual teaching experience, I am committed to advancing my academic expertise through an international Master's program.
 
-            I would welcome the opportunity to discuss how my background aligns with $schoolName's curriculum and learners. Thank you for considering my application—I am available for an interview or demo lesson at your convenience.
+                Throughout my career, I have mentored diverse learners across national and Cambridge-aligned curricula while continuously pursuing global credentials including: $topCertNames.
 
-            Warm regards,
-            $contactFooter
-        """.trimIndent()
+                This scholarship will enable me to contribute meaningfully to $schoolName's academic community and return equipped to strengthen education standards and student outcomes. Thank you for considering my application.
 
-        val fitSummary = "On-device match evaluation scores your readiness at $score% for $jobTitle at $schoolName, highlighting your $teflLabel credential and ${certifications.size} vault record(s)."
+                Sincerely,
+                $contactFooter
+            """.trimIndent()
+            OpportunityCategory.CALL_CENTER -> """
+                Dear $schoolName Hiring Team,
+
+                I am writing to apply for the $jobTitle position ($location — $workMode). As a fluent English communicator with $expYears+ years of experience guiding students, parents, and teams in both in-person and virtual settings, I excel at listening carefully, resolving inquiries calmly, and delivering clear, empathetic service.
+
+                I am proficient with digital tools including MS Office, Google Docs, Zoom, and structured record management, allowing me to document interactions accurately and meet response targets reliably.
+
+                Thank you for considering my application. I am available for a voice assessment or interview at your convenience.
+
+                Best regards,
+                $contactFooter
+            """.trimIndent()
+            OpportunityCategory.HR -> """
+                Dear $schoolName Hiring Team,
+
+                I am excited to apply for the $jobTitle role ($location — $workMode). With $expYears+ years of experience in academic coordination, student/staff records management, scheduling, and stakeholder communication, I bring strong organizational rigor and a people-first mindset.
+
+                Alongside my practical coordination background, I hold international credentials including $topCertNames and am comfortable managing digital workflows across MS Excel, Word, Google Docs, and virtual interviewing platforms.
+
+                I would welcome the opportunity to discuss how I can support $schoolName's recruitment, onboarding, and team operations.
+
+                Warm regards,
+                $contactFooter
+            """.trimIndent()
+            OpportunityCategory.TEACHING -> """
+                Dear $schoolName Hiring Team,
+
+                I am writing to express my strong interest in the $jobTitle position ($location — $workMode). With a $teflLabel certification, $expYears+ years of classroom and virtual teaching experience, and a commitment to student-centered English instruction, I am eager to contribute to your academic team.
+
+                Across my teaching experience, I have designed structured lesson plans, differentiated activities for diverse proficiency levels, and regular assessments that strengthen reading, speaking, and critical-thinking skills. My relevant credentials include: $topCertNames.
+
+                I would welcome the opportunity to discuss how my background aligns with $schoolName's curriculum and learners. Thank you for considering my application—I am available for an interview or demo lesson at your convenience.
+
+                Warm regards,
+                $contactFooter
+            """.trimIndent()
+        }
+
+        val fitSummary = "On-device ${category.label} draft ready ($score% readiness) for $jobTitle at $schoolName. Open the official portal link to submit, then mark Applied in Tracker."
 
         AiApplicationPacket(
             coverLetter = coverLetter,
             tailoredPitch = tailoredPitch,
             fitSummary = fitSummary,
             readinessScore = score,
-            matchedStrengths = strengths.ifEmpty { listOf("TEFL educator profile ready for review") },
+            matchedStrengths = strengths.ifEmpty { listOf("Profile ready for review") },
             missingGaps = gaps
         )
     }

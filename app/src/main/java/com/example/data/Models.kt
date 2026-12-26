@@ -71,6 +71,18 @@ enum class AiVerdict(val label: String) {
     }
 }
 
+enum class OpportunityCategory(val label: String) {
+    TEACHING("Teaching"),
+    CALL_CENTER("Call Center"),
+    HR("HR"),
+    SCHOLARSHIP("MS Scholarship");
+
+    companion object {
+        fun fromRaw(raw: String?): OpportunityCategory =
+            entries.firstOrNull { it.name == raw } ?: TEACHING
+    }
+}
+
 data class UserProfile(
     val id: String = "local_user",
     val userId: String = "local_user",
@@ -78,7 +90,7 @@ data class UserProfile(
     val email: String = "motivationxyrik@gmail.com",
     val currentLocation: String = "Abbottabad, Pakistan",
     val passportCountry: String = "Pakistan",
-    val preferredRegions: List<String> = listOf("Remote", "East Asia", "Europe"),
+    val preferredRegions: List<String> = listOf("China", "UAE", "South Korea", "Pakistan", "UK", "Remote"),
     val preferredMode: String = WorkMode.ALL.name,
     val teflLevel: String = TeflLevel.TEFL_120.name,
     val hasDegree: Boolean = true,
@@ -88,7 +100,8 @@ data class UserProfile(
     val alertsEnabled: Boolean = true,
     val aiJobManagerEnabled: Boolean = true,
     val autoReviewEnabled: Boolean = true,
-    val autoFetchHours: Long = 6L,
+    val dailyAutoPrepEnabled: Boolean = true,
+    val autoFetchHours: Long = 24L,
     val minMatchScore: Long = 55L,
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L
@@ -132,6 +145,7 @@ data class JobApplication(
     val tailoredPitch: String = "",
     val notes: String = "",
     val appliedDateLabel: String = "",
+    val category: String = OpportunityCategory.TEACHING.name,
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L
 )
@@ -158,6 +172,7 @@ data class MatchedJob(
     val aiReviewSummary: String = "",
     val aiPriorityRank: Long = 0L,
     val publishedLabel: String = "",
+    val category: String = OpportunityCategory.TEACHING.name,
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L
 )

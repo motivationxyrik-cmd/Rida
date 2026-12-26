@@ -209,3 +209,28 @@ fun EmptyStatePanel(
         }
     }
 }
+
+@Composable
+fun CategoryPill(
+    category: com.example.data.OpportunityCategory,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = when (category) {
+        com.example.data.OpportunityCategory.TEACHING -> Color(0xFFE3EEEA) to DeepTeal
+        com.example.data.OpportunityCategory.CALL_CENTER -> Color(0xFFE7EFFA) to Color(0xFF1F4E8C)
+        com.example.data.OpportunityCategory.HR -> Color(0xFFF3E9F7) to Color(0xFF6A2C7D)
+        com.example.data.OpportunityCategory.SCHOLARSHIP -> AmberGoldSoft to Color(0xFF755008)
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = bg
+    ) {
+        Text(
+            text = category.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = fg,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+        )
+    }
+}

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +59,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ChatMessage
 import com.example.data.MatchedJob
+import com.example.data.OpportunityCategory
 import com.example.data.UserProfile
 import com.example.data.WorkMode
 import com.example.ui.AssistantUiState
@@ -69,6 +72,8 @@ fun AssistantScreen(
     matchedJobs: List<MatchedJob>,
     state: AssistantUiState,
     onToggleAiManager: (Boolean) -> Unit,
+    onToggleDailyAutoPrep: (Boolean) -> Unit = {},
+    onRunDailyAutoPrep: () -> Unit = {},
     onGeneratePacket: (PacketTarget) -> Unit,
     onSavePacket: (markAsApplied: Boolean) -> Unit,
     onClearPacket: () -> Unit,
@@ -128,6 +133,90 @@ fun AssistantScreen(
                         onCheckedChange = onToggleAiManager,
                         modifier = Modifier.testTag("assistant_ai_manager_switch")
                     )
+                }
+            }
+
+            // Daily Auto-Prep Assistant card (honest automation boundary)
+            item {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = if (profile.dailyAutoPrepEnabled) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (profile.dailyAutoPrepEnabled) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier
+                                            .padding(7.dp)
+                                            .size(18.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Daily Auto-Prep Assistant",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = if (profile.dailyAutoPrepEnabled) {
+                                            "Runs daily • Queues ready-to-submit drafts in Tracker"
+                                        } else {
+                                            "Paused • Tap below to prepare drafts manually"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = profile.dailyAutoPrepEnabled,
+                                onCheckedChange = onToggleDailyAutoPrep,
+                                modifier = Modifier.testTag("daily_auto_prep_switch")
+                            )
+                        }
+                        Text(
+                            text = "LinkedIn, TEFL boards & scholarship portals require your login and permission to submit—so the app prepares tailored drafts daily in Tracker as Drafting (Ready to Submit). Open each official link, submit, then tap Mark Applied to keep a true record.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onRunDailyAutoPrep,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("run_daily_auto_prep_button")
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Run Daily Auto-Prep Now")
+                        }
+                    }
                 }
             }
 
@@ -206,9 +295,9 @@ fun AssistantScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(
-                            "Tailor my CV for Asia TEFL roles",
-                            "Prep 3 ESL demo-lesson interview tips",
-                            "Review my strongest certification advantages"
+                            "Tailor my CV for China, UAE & UK",
+                            "Prep Teaching, Call Center & HR pitches",
+                            "Draft an MS abroad scholarship SOP"
                         ).forEach { prompt ->
                             FilterChip(
                                 selected = false,
@@ -231,7 +320,7 @@ fun AssistantScreen(
                                 Text("On-Device Career Coach", style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "100% free & offline — grounded in your TEFL level, CV, and certificates. Ask for interview tips, visa advice, salary benchmarks, or outreach pitches.",
+                                    "100% free & offline — grounded in your CV, TEFL level, and certs. Get help with Teaching, Call Center, HR roles, and MS abroad scholarship SOPs.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -311,7 +400,8 @@ private fun AutoApplyPacketSection(
                                     source = job.source,
                                     requiredCert = job.requiredCert,
                                     matchScore = job.matchScore.toInt(),
-                                    description = job.description
+                                    description = job.description,
+                                    category = OpportunityCategory.fromRaw(job.category)
                                 )
                             )
                         },

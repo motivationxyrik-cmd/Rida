@@ -26,6 +26,7 @@ data class UserProfileEntity(
     val alertsEnabled: Boolean,
     val aiJobManagerEnabled: Boolean,
     val autoReviewEnabled: Boolean,
+    val dailyAutoPrepEnabled: Boolean = true,
     val autoFetchHours: Long,
     val minMatchScore: Long,
     val createdAtMs: Long,
@@ -48,6 +49,7 @@ data class UserProfileEntity(
         alertsEnabled = alertsEnabled,
         aiJobManagerEnabled = aiJobManagerEnabled,
         autoReviewEnabled = autoReviewEnabled,
+        dailyAutoPrepEnabled = dailyAutoPrepEnabled,
         autoFetchHours = autoFetchHours,
         minMatchScore = minMatchScore,
         createdAtMs = createdAtMs,
@@ -71,6 +73,7 @@ data class UserProfileEntity(
             alertsEnabled = p.alertsEnabled,
             aiJobManagerEnabled = p.aiJobManagerEnabled,
             autoReviewEnabled = p.autoReviewEnabled,
+            dailyAutoPrepEnabled = p.dailyAutoPrepEnabled,
             autoFetchHours = p.autoFetchHours,
             minMatchScore = p.minMatchScore,
             createdAtMs = if (p.createdAtMs > 0L) p.createdAtMs else System.currentTimeMillis(),
@@ -158,6 +161,7 @@ data class JobApplicationEntity(
     val tailoredPitch: String,
     val notes: String,
     val appliedDateLabel: String,
+    val category: String = "TEACHING",
     val createdAtMs: Long,
     val updatedAtMs: Long
 ) {
@@ -179,6 +183,7 @@ data class JobApplicationEntity(
         tailoredPitch = tailoredPitch,
         notes = notes,
         appliedDateLabel = appliedDateLabel,
+        category = category,
         createdAtMs = createdAtMs,
         updatedAtMs = updatedAtMs
     )
@@ -201,6 +206,7 @@ data class JobApplicationEntity(
             tailoredPitch = a.tailoredPitch,
             notes = a.notes,
             appliedDateLabel = a.appliedDateLabel,
+            category = a.category,
             createdAtMs = if (a.createdAtMs > 0L) a.createdAtMs else System.currentTimeMillis(),
             updatedAtMs = System.currentTimeMillis()
         )
@@ -229,6 +235,7 @@ data class MatchedJobEntity(
     val aiReviewSummary: String,
     val aiPriorityRank: Long,
     val publishedLabel: String,
+    val category: String = "TEACHING",
     val createdAtMs: Long,
     val updatedAtMs: Long
 ) {
@@ -254,6 +261,7 @@ data class MatchedJobEntity(
         aiReviewSummary = aiReviewSummary,
         aiPriorityRank = aiPriorityRank,
         publishedLabel = publishedLabel,
+        category = category,
         createdAtMs = createdAtMs,
         updatedAtMs = updatedAtMs
     )
@@ -280,6 +288,7 @@ data class MatchedJobEntity(
             aiReviewSummary = j.aiReviewSummary,
             aiPriorityRank = j.aiPriorityRank,
             publishedLabel = j.publishedLabel,
+            category = j.category,
             createdAtMs = if (j.createdAtMs > 0L) j.createdAtMs else System.currentTimeMillis(),
             updatedAtMs = System.currentTimeMillis()
         )

@@ -77,15 +77,18 @@ import com.example.core.OfflineExportHelper
 import com.example.data.CertCategory
 import com.example.data.Certification
 import com.example.data.TeflLevel
+import com.example.data.TeflSiteAccount
 import com.example.data.UserProfile
 import com.example.data.WorkMode
 import com.example.ui.StreamUiState
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PrivacyInfoDialog
+import com.example.ui.components.TeflSitesSyncCard
+import com.example.ui.components.TeflSitesSyncSheet
 import com.example.widget.TeflPathWidgetProvider
 import kotlin.math.roundToLong
 
-private val RegionOptions = listOf("Remote", "East Asia", "Southeast Asia", "Europe", "Middle East", "Latin America")
+private val RegionOptions = listOf("China", "UAE", "South Korea", "Pakistan", "UK", "Remote", "East Asia", "Southeast Asia", "Europe", "Middle East", "Latin America")
 private val IntervalOptions = listOf(1L, 6L, 12L, 24L)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,6 +102,12 @@ fun ProfileScreen(
     onToggleVerified: (Certification) -> Unit,
     onDeleteCertification: (Certification) -> Unit,
     onShowMessage: (String) -> Unit = {},
+    connectedTeflSites: Set<String> = emptySet(),
+    onToggleConnectedSite: (TeflSiteAccount) -> Unit = {},
+    onSaveTeflSite: (TeflSiteAccount) -> Unit = {},
+    onDraftTeflSite: (TeflSiteAccount) -> Unit = {},
+    online24x7FastMode: Boolean = true,
+    onToggleOnline24x7: (Boolean) -> Unit = {},
     isClearingData: Boolean = false,
     onClearAllData: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -107,6 +116,7 @@ fun ProfileScreen(
     var showAddCertSheet by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    var showTeflSitesSheet by remember { mutableStateOf(false) }
 
     var fullName by remember(profile.fullName) { mutableStateOf(profile.fullName) }
     var location by remember(profile.currentLocation) { mutableStateOf(profile.currentLocation) }
@@ -120,6 +130,7 @@ fun ProfileScreen(
     var alertsEnabled by remember(profile.alertsEnabled) { mutableStateOf(profile.alertsEnabled) }
     var aiManagerEnabled by remember(profile.aiJobManagerEnabled) { mutableStateOf(profile.aiJobManagerEnabled) }
     var autoReviewEnabled by remember(profile.autoReviewEnabled) { mutableStateOf(profile.autoReviewEnabled) }
+    var dailyAutoPrep by remember(profile.dailyAutoPrepEnabled) { mutableStateOf(profile.dailyAutoPrepEnabled) }
     var fetchHours by remember(profile.autoFetchHours) { mutableLongStateOf(profile.autoFetchHours) }
     var minScore by remember(profile.minMatchScore) { mutableLongStateOf(profile.minMatchScore) }
 
@@ -190,6 +201,16 @@ fun ProfileScreen(
             }
         }
 
+        // Teacher Record & TEFL/TESL Sites Hub
+        item(key = "profile_tefl_sites_hub") {
+            TeflSitesSyncCard(
+                userEmail = profile.email,
+                connectedIds = connectedTeflSites,
+                onOpenHub = { showTeflSitesSheet = true },
+                onShowMessage = onShowMessage
+            )
+        }
+
         // Automation & AI Job Manager controls
         item {
             Surface(
@@ -216,6 +237,18 @@ fun ProfileScreen(
                         checked = autoReviewEnabled && aiManagerEnabled,
                         enabled = aiManagerEnabled,
                         onCheckedChange = { autoReviewEnabled = it }
+                    )
+                    ToggleRow(
+                        title = "Daily Auto-Prep Assistant",
+                        subtitle = "Prepare ready-to-submit drafts for top jobs & MS scholarships daily",
+                        checked = dailyAutoPrep,
+                        onCheckedChange = { dailyAutoPrep = it }
+                    )
+                    ToggleRow(
+                        title = "24/7 Online Auto-Search (~15 min)",
+                        subtitle = "Runs continuously in the background whenever connected to internet (OS minimum interval)",
+                        checked = online24x7FastMode,
+                        onCheckedChange = onToggleOnline24x7
                     )
                     ToggleRow(
                         title = "Push Match Alerts",
@@ -498,6 +531,7 @@ fun ProfileScreen(
                                     alertsEnabled = alertsEnabled,
                                     aiJobManagerEnabled = aiManagerEnabled,
                                     autoReviewEnabled = autoReviewEnabled,
+                                    dailyAutoPrepEnabled = dailyAutoPrep,
                                     autoFetchHours = fetchHours,
                                     minMatchScore = minScore
                                 )
@@ -619,6 +653,29 @@ fun ProfileScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Pin Live Home Screen Widget")
                     }
+
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/motivationxyrik-cmd/Rida/releases/latest")
+                                    )
+                                )
+                            }.onFailure {
+                                onShowMessage("Open github.com/motivationxyrik-cmd/Rida/releases/latest to download the APK.")
+                            }
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_download_apk_button")
+                    ) {
+                        Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.download_app_apk))
+                    }
                 }
             }
         }
@@ -739,6 +796,18 @@ fun ProfileScreen(
 
     if (showPrivacyDialog) {
         PrivacyInfoDialog(onDismiss = { showPrivacyDialog = false })
+    }
+
+    if (showTeflSitesSheet) {
+        TeflSitesSyncSheet(
+            userEmail = profile.email,
+            connectedIds = connectedTeflSites,
+            onToggleConnected = onToggleConnectedSite,
+            onSaveSite = onSaveTeflSite,
+            onDraftSite = onDraftTeflSite,
+            onShowMessage = onShowMessage,
+            onDismiss = { showTeflSitesSheet = false }
+        )
     }
 
     if (showClearDataDialog) {
