@@ -3,15 +3,19 @@ name: Build TEFLPath APK
 on:
   push:
     branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-debug-apk:
     name: Build Debug APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -26,11 +30,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK 37 & accept licenses
+      - name: Install Android SDK 37
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" || true
-          sdkmanager "build-tools;37.0.0" || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -90,18 +92,32 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
+  publish-debug-apk:
+    name: Publish Debug APK
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: build-debug-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TEFLPath-debug-apk
+          path: downloaded-apk
+
       - name: Publish direct APK download release
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk TEFLPath-debug.apk
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest TEFLPath-debug.apk --clobber
+          cp downloaded-apk/app-debug.apk TEFLPath-debug.apk
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload latest TEFLPath-debug.apk --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create latest TEFLPath-debug.apk \
               --title "TEFLPath Android App (Latest)" \
               --notes "Tap TEFLPath-debug.apk below to download and install TEFLPath on your Android phone." \
-              --target "${{ github.sha }}"
+              --target "${{ github.sha }}" \
+              --repo "$GITHUB_REPOSITORY"
           fi
