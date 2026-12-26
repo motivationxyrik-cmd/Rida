@@ -29,10 +29,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 37
-        run: |
-          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0"
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -90,7 +88,7 @@ jobs:
         with:
           name: TEFLPath-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
+          retention-days: 35
 
   publish-debug-apk:
     name: Publish Debug APK
