@@ -83,11 +83,23 @@ jobs:
               exit 1
             }
 
+      - name: Package APK as a zip archive
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk TEFLPath-debug.apk
+          zip -j TEFLPath-android.zip TEFLPath-debug.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: TEFLPath-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload extractable Android package
+        uses: actions/upload-artifact@v4
+        with:
+          name: TEFLPath-android-zip
+          path: TEFLPath-android.zip
           retention-days: 30
 
   publish-debug-apk:
@@ -105,17 +117,24 @@ jobs:
           name: TEFLPath-debug-apk
           path: downloaded-apk
 
+      - name: Download zip artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TEFLPath-android-zip
+          path: downloaded-zip
+
       - name: Publish direct APK download release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp downloaded-apk/app-debug.apk TEFLPath-debug.apk
+          cp downloaded-zip/TEFLPath-android.zip .
           if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload latest TEFLPath-debug.apk --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload latest TEFLPath-debug.apk TEFLPath-android.zip --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create latest TEFLPath-debug.apk \
+            gh release create latest TEFLPath-debug.apk TEFLPath-android.zip \
               --title "TEFLPath Android App (Latest)" \
-              --notes "Tap TEFLPath-debug.apk below to download and install TEFLPath on your Android phone." \
+              --notes "Download the APK directly or extract TEFLPath-android.zip to get TEFLPath-debug.apk, then install it on your Android phone." \
               --target "${{ github.sha }}" \
               --repo "$GITHUB_REPOSITORY"
           fi
