@@ -80,9 +80,11 @@ import com.example.data.TeflLevel
 import com.example.data.TeflSiteAccount
 import com.example.data.UserProfile
 import com.example.data.WorkMode
+import com.example.ui.CvUploadState
 import com.example.ui.StreamUiState
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.PrivacyInfoDialog
+import com.example.ui.components.SUPPORTED_CV_MIME_TYPES
 import com.example.ui.components.TeflSitesSyncCard
 import com.example.ui.components.TeflSitesSyncSheet
 import com.example.widget.TeflPathWidgetProvider
@@ -96,6 +98,7 @@ private val IntervalOptions = listOf(1L, 6L, 12L, 24L)
 fun ProfileScreen(
     profile: UserProfile,
     certificationsState: StreamUiState<List<Certification>>,
+    cvUploadState: CvUploadState = CvUploadState(),
     onSaveProfile: (UserProfile) -> Unit,
     onUploadCv: (Uri) -> Unit,
     onSaveCertification: (Certification, Uri?) -> Unit,
@@ -299,29 +302,56 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("CV / Resume for AI Assistant", style = MaterialTheme.typography.titleMedium)
+                            Text("CV / Resume for Gemini Matching", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = profile.cvFileName.ifBlank { "Upload PDF, DOCX, or TXT CV" },
+                                text = when {
+                                    cvUploadState.isAnalyzing -> cvUploadState.statusMessage ?: "Analyzing with Gemini..."
+                                    profile.cvFileName.isNotBlank() -> profile.cvFileName
+                                    else -> "Upload PDF, JPG/PNG, or TXT CV"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         OutlinedButton(
-                            onClick = {
-                                cvPicker.launch(
-                                    arrayOf(
-                                        "application/pdf",
-                                        "text/plain",
-                                        "application/msword",
-                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                    )
-                                )
-                            },
+                            onClick = { cvPicker.launch(SUPPORTED_CV_MIME_TYPES) },
+                            enabled = !cvUploadState.isAnalyzing,
                             modifier = Modifier.testTag("upload_cv_button")
                         ) {
-                            Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            if (cvUploadState.isAnalyzing) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.upload_cv))
+                            Text(if (cvUploadState.isAnalyzing) "Analyzing" else stringResource(R.string.upload_cv))
+                        }
+                    }
+                    if (cvUploadState.errorMessage != null) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = cvUploadState.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    } else if (!cvUploadState.isAnalyzing && cvUploadState.statusMessage != null) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = cvUploadState.statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
                         }
                     }
                     if (latestCvCert != null) {

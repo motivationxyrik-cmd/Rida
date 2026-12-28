@@ -2,6 +2,7 @@
     <string name="app_name">TEFLPath</string>
     <string name="notification_channel_name">TEFL Job Matches</string>
     <string name="notification_channel_desc">Alerts when new TEFL teaching jobs match your certifications and preferences.</string>
+    <string name="nav_home">Dashboard</string>
     <string name="nav_jobs">Jobs</string>
     <string name="nav_dashboard">Tracker</string>
     <string name="nav_assistant">Assistant</string>

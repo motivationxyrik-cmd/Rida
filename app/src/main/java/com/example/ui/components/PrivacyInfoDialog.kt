@@ -40,19 +40,19 @@ fun PrivacyInfoDialog(
             ) {
                 PrivacySection(
                     heading = "Free & Ad-Free",
-                    body = "TEFLPath is completely free with no sign-in required, no Firebase or cloud accounts, no advertisements, and no hidden fees."
+                    body = "TEFLPath is free with no sign-in required, no advertisements, and no hidden fees."
                 )
                 PrivacySection(
                     heading = "On-Device Local Storage",
-                    body = "Your educator profile, certifications, saved job matches, and application tracker are stored strictly on your device using a private local database."
+                    body = "Your profile, certifications, saved job matches, and application tracker are stored locally on your device using a private Room database."
                 )
                 PrivacySection(
                     heading = "On-Device Document Vault",
                     body = "Uploaded files such as PDF certificates, degree scans, and CVs stay inside app-private storage on your device and are excluded from cloud backups."
                 )
                 PrivacySection(
-                    heading = "Smart On-Device Assistant",
-                    body = "Cover letters, quick job reviews, and coaching replies are generated directly on your device using your saved profile and CV — no API keys or external AI servers needed."
+                    heading = "Gemini AI Job Assistant",
+                    body = "When you upload a CV for parsing, score job matches, draft cover letters, or chat with your personal assistant, relevant text or CV content is processed securely via Firebase AI Logic (Gemini) protected by App Check."
                 )
                 PrivacySection(
                     heading = "Clear Your Data Anytime",
@@ -60,7 +60,7 @@ fun PrivacyInfoDialog(
                 )
                 PrivacySection(
                     heading = "Permissions Used",
-                    body = "Internet (fetching live job listings only) and optional Notifications (new match alerts). Uploads and exports use Android's zero-permission system file picker."
+                    body = "Internet (fetching live job listings and Gemini AI requests) and optional Notifications (new match alerts). Uploads and exports use Android's zero-permission system file picker."
                 )
             }
         },

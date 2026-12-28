@@ -11,18 +11,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val LightColorScheme = lightColorScheme(
-    primary = DeepTeal,
+    primary = RoyalIndigo,
     onPrimary = Color.White,
-    primaryContainer = SageTint,
-    onPrimaryContainer = DeepTealDark,
-    secondary = Terracotta,
+    primaryContainer = IndigoTint,
+    onPrimaryContainer = RoyalIndigoDark,
+    secondary = EmeraldAccent,
     onSecondary = Color.White,
-    secondaryContainer = TerracottaSoft,
-    onSecondaryContainer = TerracottaDark,
-    tertiary = AmberGold,
+    secondaryContainer = EmeraldSoft,
+    onSecondaryContainer = EmeraldDark,
+    tertiary = VioletHighlight,
     onTertiary = Color.White,
-    tertiaryContainer = AmberGoldSoft,
-    onTertiaryContainer = Color(0xFF5A3D06),
+    tertiaryContainer = VioletSoft,
+    onTertiaryContainer = Color(0xFF4C1D95),
     background = IvoryCanvas,
     onBackground = SlateInk,
     surface = IvorySurface,
@@ -30,24 +30,24 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = IvoryVariant,
     onSurfaceVariant = MutedSlate,
     outline = OutlineWarm,
-    outlineVariant = Color(0xFFEAE5DC),
+    outlineVariant = Color(0xFFE1E6F2),
     error = ErrorCrimson,
     onError = Color.White
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFF7EC5C3),
-    onPrimary = DeepTealDark,
-    primaryContainer = SageContainerDark,
-    onPrimaryContainer = Color(0xFFD1EAE8),
-    secondary = Color(0xFFEFA083),
-    onSecondary = Color(0xFF4A1908),
-    secondaryContainer = Color(0xFF6B2D18),
-    onSecondaryContainer = TerracottaSoft,
-    tertiary = Color(0xFFE8BC66),
-    onTertiary = Color(0xFF3E2902),
-    tertiaryContainer = Color(0xFF5A3E0A),
-    onTertiaryContainer = AmberGoldSoft,
+    primary = Color(0xFF9AA6FF),
+    onPrimary = RoyalIndigoDark,
+    primaryContainer = IndigoContainerDark,
+    onPrimaryContainer = Color(0xFFE0E4FF),
+    secondary = Color(0xFF5ED6A5),
+    onSecondary = Color(0xFF043826),
+    secondaryContainer = Color(0xFF0C523B),
+    onSecondaryContainer = EmeraldSoft,
+    tertiary = Color(0xFFC4B5FD),
+    onTertiary = Color(0xFF2E1065),
+    tertiaryContainer = Color(0xFF4C1D95),
+    onTertiaryContainer = VioletSoft,
     background = NightCanvas,
     onBackground = NightInk,
     surface = NightSurface,
@@ -55,17 +55,18 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = NightVariant,
     onSurfaceVariant = NightMuted,
     outline = NightOutline,
-    outlineVariant = Color(0xFF263838),
-    error = Color(0xFFF29B99),
-    onError = Color(0xFF540D0B)
+    outlineVariant = Color(0xFF232B4A),
+    error = Color(0xFFFCA5A5),
+    onError = Color(0xFF550C0C)
 )
 
+// Crisper, structured command dashboard shapes
 val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(22.dp)
 )
 
 @Composable

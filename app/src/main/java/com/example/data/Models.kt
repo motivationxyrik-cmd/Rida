@@ -190,7 +190,28 @@ data class JobQuickReview(
     val externalKey: String,
     val verdict: AiVerdict,
     val priorityRank: Int,
-    val summary: String
+    val summary: String,
+    val refinedMatchScore: Int? = null
+)
+
+data class ExtractedCertItem(
+    val title: String,
+    val issuer: String,
+    val category: CertCategory
+)
+
+data class CvAnalysisResult(
+    val fullName: String,
+    val headline: String,
+    val currentLocation: String,
+    val summaryText: String,
+    val yearsExperience: Long,
+    val hasDegree: Boolean,
+    val teflLevel: TeflLevel,
+    val skills: List<String>,
+    val certifications: List<ExtractedCertItem>,
+    val preferredRegions: List<String>,
+    val searchKeywords: List<String>
 )
 
 data class ChatMessage(

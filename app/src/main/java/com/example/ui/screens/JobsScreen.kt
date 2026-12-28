@@ -91,10 +91,12 @@ import com.example.data.TeflLevel
 import com.example.data.TeflSiteAccount
 import com.example.data.UserProfile
 import com.example.data.WorkMode
+import com.example.ui.CvUploadState
 import com.example.ui.FetchStatusState
 import com.example.ui.StreamUiState
 import com.example.ui.components.AiVerdictBadge
 import com.example.ui.components.CategoryPill
+import com.example.ui.components.CvMatchCard
 import com.example.ui.components.DirectoryFilter
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MatchScoreRing
@@ -123,8 +125,11 @@ fun JobsScreen(
     profile: UserProfile,
     jobsState: StreamUiState<List<MatchedJob>>,
     fetchStatus: FetchStatusState,
+    cvUploadState: CvUploadState = CvUploadState(),
     lastFetchEpochMs: Long,
     onFetchNow: () -> Unit,
+    onUploadCv: (Uri) -> Unit = {},
+    onRematchWithCv: () -> Unit = {},
     onReviewPending: () -> Unit,
     onToggleAiManager: (Boolean) -> Unit,
     onToggleAutoReview: (Boolean) -> Unit,
@@ -246,9 +251,9 @@ fun JobsScreen(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    Color(0xD90A2D2E),
-                                    Color(0x990F3D3E),
-                                    Color(0x400F3D3E)
+                                    Color(0xE01E2775),
+                                    Color(0xB33B4CCA),
+                                    Color(0x667C3AED)
                                 )
                             )
                         )
@@ -297,7 +302,7 @@ fun JobsScreen(
                             enabled = !fetchStatus.isFetching && !fetchStatus.isReviewing,
                             shape = MaterialTheme.shapes.medium,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFC8603B),
+                                containerColor = Color(0xFF0E9F6E),
                                 contentColor = Color.White
                             ),
                             modifier = Modifier.testTag("fetch_jobs_button")
@@ -348,6 +353,19 @@ fun JobsScreen(
                     }
                 }
             }
+        }
+
+        // Prominent CV Upload / Re-match bar right inside Jobs feed
+        item(key = "jobs_cv_match_card") {
+            CvMatchCard(
+                profile = profile,
+                cvState = cvUploadState,
+                hasJobs = allJobs.isNotEmpty(),
+                isReviewingJobs = fetchStatus.isReviewing,
+                onUploadCv = onUploadCv,
+                onRematchWithCv = onRematchWithCv,
+                compact = true
+            )
         }
 
         // Switcher between Live Matches and 128 Official Directory Links

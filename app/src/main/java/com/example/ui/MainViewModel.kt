@@ -83,6 +83,15 @@ data class FetchStatusState(
     val errorMessage: String? = null
 )
 
+data class CvUploadState(
+    val isAnalyzing: Boolean = false,
+    val headline: String = "",
+    val extractedSkills: List<String> = emptyList(),
+    val searchKeywords: List<String> = emptyList(),
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+)
+
 class MainViewModel(
     private val repository: LocalRepository,
     private val prefsStore: PrefsStore,
@@ -102,6 +111,9 @@ class MainViewModel(
 
     private val _fetchStatus = MutableStateFlow(FetchStatusState())
     val fetchStatus: StateFlow<FetchStatusState> = _fetchStatus.asStateFlow()
+
+    private val _cvUploadState = MutableStateFlow(CvUploadState())
+    val cvUploadState: StateFlow<CvUploadState> = _cvUploadState.asStateFlow()
 
     private val _assistantState = MutableStateFlow(AssistantUiState())
     val assistantState: StateFlow<AssistantUiState> = _assistantState.asStateFlow()
@@ -182,7 +194,7 @@ class MainViewModel(
         (matchedJobsState.value as? StreamUiState.Success)?.data.orEmpty()
 
     fun selectTab(index: Int) {
-        _selectedTab.value = index.coerceIn(0, 3)
+        _selectedTab.value = index.coerceIn(0, 4)
     }
 
     fun consumeSnackbar() {
@@ -203,7 +215,11 @@ class MainViewModel(
 
             repository.pruneNonEnglishJobs { JobFeedService.isEnglishBasedJob(it.title, it.description) }
 
-            val fetchResult = JobFeedService.fetchMatchedJobs(profile, certs)
+            val fetchResult = JobFeedService.fetchMatchedJobs(
+                profile = profile,
+                certifications = certs,
+                extraKeywords = _cvUploadState.value.searchKeywords
+            )
             if (fetchResult.sourcesSucceeded == 0) {
                 _fetchStatus.value = FetchStatusState(
                     isFetching = false,
@@ -295,13 +311,43 @@ class MainViewModel(
                 .onSuccess { reviews ->
                     repository.applyAiReviews(reviews)
                     prefsStore.recordFetch(System.currentTimeMillis(), reviews.size)
-                    val msg = "Reviewed ${reviews.size} job opportunities."
+                    val msg = "Reviewed ${reviews.size} job opportunities with Gemini."
                     _fetchStatus.value = FetchStatusState(lastMessage = msg)
                     toast(msg)
                 }
                 .onFailure { err ->
                     _fetchStatus.value = FetchStatusState(
                         errorMessage = err.localizedMessage ?: "AI job review failed."
+                    )
+                }
+        }
+    }
+
+    fun rematchJobsWithCv() {
+        val jobs = currentJobs()
+        if (jobs.isEmpty()) {
+            toast("Fetch live jobs first, then run CV matching.")
+            return
+        }
+        viewModelScope.launch {
+            val profile = currentProfile()
+            val certs = currentCerts()
+            val targetBatch = jobs.sortedByDescending { it.matchScore }.take(12)
+            _fetchStatus.value = FetchStatusState(
+                isReviewing = true,
+                lastMessage = "Scoring ${targetBatch.size} jobs against your CV with Gemini..."
+            )
+            aiAssistant.quickReviewNewJobs(profile, certs, targetBatch)
+                .onSuccess { reviews ->
+                    repository.applyAiReviews(reviews)
+                    prefsStore.recordFetch(System.currentTimeMillis(), reviews.size)
+                    val msg = "CV match updated for ${reviews.size} roles."
+                    _fetchStatus.value = FetchStatusState(lastMessage = msg)
+                    toast(msg)
+                }
+                .onFailure { err ->
+                    _fetchStatus.value = FetchStatusState(
+                        errorMessage = err.localizedMessage ?: "Could not re-score jobs with Gemini."
                     )
                 }
         }
@@ -448,7 +494,7 @@ class MainViewModel(
                 if (drafted > 0) "Daily Auto-Prep drafted $drafted items into Tracker (Ready to Submit)."
                 else "All top jobs & scholarships already have drafts in Tracker."
             )
-            if (drafted > 0) _selectedTab.value = 1
+            if (drafted > 0) _selectedTab.value = 2
         }
     }
 
@@ -488,7 +534,7 @@ class MainViewModel(
             description = link.notes,
             category = link.category
         )
-        _selectedTab.value = 2
+        _selectedTab.value = 3
         generatePacketFor(target)
     }
 
@@ -538,7 +584,7 @@ class MainViewModel(
             description = "${site.authHint}. ${site.notes}",
             category = OpportunityCategory.TEACHING
         )
-        _selectedTab.value = 2
+        _selectedTab.value = 3
         generatePacketFor(target)
     }
 
@@ -613,46 +659,180 @@ class MainViewModel(
     }
 
     fun uploadCvDocument(context: Context, uri: Uri) {
+        if (_cvUploadState.value.isAnalyzing) return
+        val appContext = context.applicationContext
         viewModelScope.launch {
+            _cvUploadState.value = CvUploadState(
+                isAnalyzing = true,
+                statusMessage = "Saving CV to private vault..."
+            )
+
             val imported = withContext(Dispatchers.IO) {
-                DocumentVaultHelper.importFromUri(context, uri)
+                DocumentVaultHelper.importFromUri(appContext, uri)
             }.getOrElse { err ->
+                _cvUploadState.value = CvUploadState(
+                    errorMessage = "CV upload failed: ${err.localizedMessage ?: "could not open file"}"
+                )
                 toast("CV upload failed: ${err.localizedMessage}")
                 return@launch
             }
 
             val profile = currentProfile()
-            val updatedProfile = profile.copy(
-                cvFileName = imported.displayName,
-                cvSummaryText = imported.extractedText ?: profile.cvSummaryText
-            )
-            repository.upsertProfile(updatedProfile)
-            repository.saveCertification(
-                Certification(
-                    title = "CV / Resume",
-                    issuer = "Uploaded Document",
-                    category = CertCategory.CV.name,
-                    hoursCompleted = 0L,
-                    documentFileName = imported.displayName,
-                    documentMimeType = imported.mimeType,
-                    documentSizeBytes = imported.sizeBytes,
-                    localDocumentPath = imported.localPath,
-                    notes = if (imported.extractedText == null) {
-                        "File saved locally. Add or paste key CV highlights in Profile so the AI assistant can tailor applications."
-                    } else {
-                        "Text extracted automatically for the AI assistant."
-                    },
-                    verified = true
+            val canAnalyzeWithGemini = imported.extractedText != null ||
+                DocumentVaultHelper.isMultimodalCvSupported(imported.mimeType, imported.displayName)
+
+            val fileBytes = if (canAnalyzeWithGemini && imported.extractedText == null) {
+                withContext(Dispatchers.IO) {
+                    DocumentVaultHelper.readBytesForAi(appContext, imported.localPath)
+                }
+            } else null
+
+            val normalizedMime = DocumentVaultHelper.normalizeMimeForAi(imported.mimeType, imported.displayName)
+
+            if (canAnalyzeWithGemini && (fileBytes != null || !imported.extractedText.isNullOrBlank())) {
+                _cvUploadState.value = CvUploadState(
+                    isAnalyzing = true,
+                    statusMessage = "Analyzing ${imported.displayName} with Gemini..."
                 )
-            ).onSuccess {
-                toast(
-                    if (imported.extractedText != null) "CV uploaded & text synced to AI assistant."
-                    else "CV saved (${imported.displayName}). Review your CV summary for AI tailoring."
+
+                aiAssistant.analyzeUploadedCv(
+                    fileName = imported.displayName,
+                    mimeType = normalizedMime,
+                    fileBytes = fileBytes,
+                    extractedText = imported.extractedText
+                ).onSuccess { analysis ->
+                    val mergedProfile = profile.copy(
+                        fullName = analysis.fullName.ifBlank { profile.fullName },
+                        currentLocation = analysis.currentLocation.ifBlank { profile.currentLocation },
+                        cvFileName = imported.displayName,
+                        cvSummaryText = analysis.summaryText.ifBlank { imported.extractedText.orEmpty().ifBlank { profile.cvSummaryText } },
+                        yearsExperience = if (analysis.yearsExperience > 0L) analysis.yearsExperience else profile.yearsExperience,
+                        hasDegree = analysis.hasDegree || profile.hasDegree,
+                        teflLevel = if (analysis.teflLevel != TeflLevel.NONE) analysis.teflLevel.name else profile.teflLevel,
+                        preferredRegions = analysis.preferredRegions.ifEmpty { profile.preferredRegions }
+                    )
+                    repository.upsertProfile(mergedProfile)
+
+                    // Save CV record in Vault
+                    repository.saveCertification(
+                        Certification(
+                            title = "CV / Resume",
+                            issuer = analysis.headline.ifBlank { "AI-Analyzed CV" },
+                            category = CertCategory.CV.name,
+                            hoursCompleted = 0L,
+                            documentFileName = imported.displayName,
+                            documentMimeType = imported.mimeType,
+                            documentSizeBytes = imported.sizeBytes,
+                            localDocumentPath = imported.localPath,
+                            notes = "Analyzed by Gemini • ${analysis.skills.size} skills extracted for accurate job matching.",
+                            verified = true
+                        )
+                    )
+
+                    // Persist newly extracted certifications (avoiding duplicates)
+                    val existingTitles = currentCerts().map { it.title.trim().lowercase() }.toSet()
+                    var addedCerts = 0
+                    for (extracted in analysis.certifications) {
+                        if (extracted.title.lowercase() !in existingTitles) {
+                            repository.saveCertification(
+                                Certification(
+                                    title = extracted.title,
+                                    issuer = extracted.issuer,
+                                    category = extracted.category.name,
+                                    hoursCompleted = 0L,
+                                    notes = "Extracted from ${imported.displayName}.",
+                                    verified = true
+                                )
+                            )
+                            addedCerts++
+                        }
+                    }
+
+                    // Immediately re-score existing matched jobs using extracted CV skills
+                    val existingJobs = repository.getMatchedJobsOnce().getOrDefault(emptyList())
+                    val allCerts = repository.getCertificationsOnce().getOrDefault(currentCerts())
+                    if (existingJobs.isNotEmpty()) {
+                        val rescored = JobFeedService.rescoreExistingJobs(
+                            jobs = existingJobs,
+                            profile = mergedProfile,
+                            certifications = allCerts,
+                            cvSkills = analysis.skills + analysis.searchKeywords
+                        )
+                        repository.updateJobScores(rescored)
+                    }
+
+                    _cvUploadState.value = CvUploadState(
+                        isAnalyzing = false,
+                        headline = analysis.headline,
+                        extractedSkills = analysis.skills,
+                        searchKeywords = analysis.searchKeywords,
+                        statusMessage = "CV analyzed • ${analysis.skills.size} skills" +
+                            (if (addedCerts > 0) " • $addedCerts certs added" else "")
+                    )
+                    toast("CV analyzed! ${analysis.skills.size} skills extracted for sharper matches.")
+
+                    // Automatically kick off AI match review on top jobs when available
+                    if (existingJobs.isNotEmpty() && mergedProfile.aiJobManagerEnabled) {
+                        rematchJobsWithCv()
+                    }
+                }.onFailure { err ->
+                    // Still save the file & fallback extracted text transparently so user work is preserved.
+                    val fallbackProfile = profile.copy(
+                        cvFileName = imported.displayName,
+                        cvSummaryText = imported.extractedText ?: profile.cvSummaryText
+                    )
+                    repository.upsertProfile(fallbackProfile)
+                    repository.saveCertification(
+                        Certification(
+                            title = "CV / Resume",
+                            issuer = "Uploaded Document",
+                            category = CertCategory.CV.name,
+                            hoursCompleted = 0L,
+                            documentFileName = imported.displayName,
+                            documentMimeType = imported.mimeType,
+                            documentSizeBytes = imported.sizeBytes,
+                            localDocumentPath = imported.localPath,
+                            notes = "Saved to Vault. AI parsing error: ${err.localizedMessage ?: "retry later"}",
+                            verified = true
+                        )
+                    )
+                    _cvUploadState.value = CvUploadState(
+                        isAnalyzing = false,
+                        errorMessage = err.localizedMessage ?: "Gemini could not analyze the CV. Saved to Vault."
+                    )
+                    toast("CV saved, but AI analysis failed: ${err.localizedMessage}")
+                }
+            } else {
+                val updatedProfile = profile.copy(
+                    cvFileName = imported.displayName,
+                    cvSummaryText = imported.extractedText ?: profile.cvSummaryText
                 )
-            }.onFailure { err ->
-                toast("Failed saving CV record: ${err.localizedMessage}")
+                repository.upsertProfile(updatedProfile)
+                repository.saveCertification(
+                    Certification(
+                        title = "CV / Resume",
+                        issuer = "Uploaded Document",
+                        category = CertCategory.CV.name,
+                        hoursCompleted = 0L,
+                        documentFileName = imported.displayName,
+                        documentMimeType = imported.mimeType,
+                        documentSizeBytes = imported.sizeBytes,
+                        localDocumentPath = imported.localPath,
+                        notes = "File saved to Vault. Upload PDF, JPG/PNG, or TXT for automatic Gemini CV parsing, or paste highlights in Vault.",
+                        verified = true
+                    )
+                )
+                _cvUploadState.value = CvUploadState(
+                    isAnalyzing = false,
+                    statusMessage = "Saved ${imported.displayName}. For automatic AI parsing, upload PDF, image, or TXT."
+                )
+                toast("CV saved (${imported.displayName}). Use PDF, JPG/PNG, or TXT for AI parsing.")
             }
         }
+    }
+
+    fun dismissCvMessage() {
+        _cvUploadState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
     fun saveCertification(
@@ -844,7 +1024,7 @@ class MainViewModel(
             description = job.description,
             category = OpportunityCategory.fromRaw(job.category)
         )
-        _selectedTab.value = 2
+        _selectedTab.value = 3
         generatePacketFor(target)
     }
 
@@ -915,7 +1095,7 @@ class MainViewModel(
                         repository.markJobApplied(target.matchedJobId)
                     }
                     toast(if (markAsApplied) "Marked as Applied & saved to Tracker!" else "Draft saved to Tracker!")
-                    _selectedTab.value = 1
+                    _selectedTab.value = 2
                 }
                 .onFailure { err ->
                     toast("Failed saving application: ${err.localizedMessage}")
@@ -944,6 +1124,7 @@ class MainViewModel(
             aiAssistant.streamCoachReply(
                 profile = currentProfile(),
                 certifications = currentCerts(),
+                topJobs = currentJobs().take(6),
                 history = historySnapshot,
                 userPrompt = prompt,
                 onDelta = { partial ->

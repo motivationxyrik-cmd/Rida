@@ -145,8 +145,17 @@ class LocalRepository(private val dao: TeflDao) {
                 verdict = review.verdict.name,
                 summary = review.summary.trim().take(600),
                 priorityRank = review.priorityRank.coerceIn(0, 100).toLong(),
+                refinedMatchScore = review.refinedMatchScore?.coerceIn(0, 99)?.toLong(),
                 updatedAtMs = now
             )
+        }
+    }
+
+    suspend fun updateJobScores(jobs: List<MatchedJob>): Result<Unit> = runCatching {
+        for (job in jobs) {
+            if (job.id.isNotBlank()) {
+                dao.upsertMatchedJob(MatchedJobEntity.fromDomain(job, job.id))
+            }
         }
     }
 

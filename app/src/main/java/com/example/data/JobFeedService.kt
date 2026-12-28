@@ -96,9 +96,16 @@ object JobFeedService {
 
     suspend fun fetchMatchedJobs(
         profile: UserProfile,
-        certifications: List<Certification>
+        certifications: List<Certification>,
+        extraKeywords: List<String> = emptyList()
     ): FetchJobsResult = withContext(Dispatchers.IO) {
-        val endpoints: List<Pair<String, () -> List<RawJob>>> = listOf(
+        val cvKeywords = extraKeywords
+            .map { it.trim() }
+            .filter { it.length in 3..40 }
+            .distinctBy { it.lowercase() }
+            .take(3)
+
+        val baseEndpoints: List<Pair<String, () -> List<RawJob>>> = listOf(
             // Teaching / TEFL / ESL / Higher Education
             "RemotiveEnglish" to { fetchFromRemotive("english teacher") },
             "RemotiveESL" to { fetchFromRemotive("ESL") },
@@ -121,6 +128,11 @@ object JobFeedService {
             // International / Europe / UK English roles
             "Arbeitnow" to { fetchFromArbeitnow() }
         )
+
+        val cvEndpoints = cvKeywords.map { kw ->
+            "RemotiveCV_$kw" to { fetchFromRemotive(kw) }
+        }
+        val endpoints = baseEndpoints + cvEndpoints
 
         val results = coroutineScope {
             endpoints.map { (name, fetcher) ->
@@ -151,7 +163,7 @@ object JobFeedService {
             .distinctBy { it.externalKey }
             .filter { isEnglishBasedJob(it.title, it.description) }
         val scored = unique
-            .map { scoreJob(it, profile, certifications) }
+            .map { scoreJob(it, profile, certifications, cvKeywords) }
             .filter { it.matchScore >= 35L }
             .sortedWith(
                 compareByDescending<MatchedJob> { detectTargetCountry(it.title, it.location, it.description) != null }
@@ -166,6 +178,49 @@ object JobFeedService {
             errorSummary = if (succeeded == 0) errors.joinToString("; ") else null
         )
     }
+
+    fun rescoreExistingJobs(
+        jobs: List<MatchedJob>,
+        profile: UserProfile,
+        certifications: List<Certification>,
+        cvSkills: List<String> = emptyList()
+    ): List<MatchedJob> {
+        val cvTokens = (cvSkills + profile.cvSummaryText.split(Regex("[^A-Za-z0-9+]+")))
+            .map { it.trim().lowercase() }
+            .filter { it.length >= 4 && it !in stopWords }
+            .distinct()
+            .take(35)
+        return jobs.map { job ->
+            val raw = RawJob(
+                externalKey = job.externalKey,
+                title = job.title,
+                company = job.company,
+                location = job.location,
+                workMode = WorkMode.fromRaw(job.workMode),
+                salaryText = job.salaryText,
+                description = job.description,
+                applyUrl = job.applyUrl,
+                source = job.source,
+                publishedLabel = job.publishedLabel
+            )
+            val rescored = scoreJob(raw, profile, certifications, cvTokens)
+            job.copy(
+                matchScore = rescored.matchScore,
+                matchReasons = rescored.matchReasons,
+                aiReviewed = false,
+                aiVerdict = "",
+                aiReviewSummary = "",
+                aiPriorityRank = 0L,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    private val stopWords = setOf(
+        "with", "from", "that", "this", "have", "were", "will", "your", "their", "about",
+        "into", "across", "using", "strong", "dedicated", "experience", "teacher", "teaching",
+        "work", "role", "skills", "years", "summary", "profile", "education", "core"
+    )
 
     private data class RawJob(
         val externalKey: String,
@@ -363,13 +418,14 @@ object JobFeedService {
     private fun scoreJob(
         raw: RawJob,
         profile: UserProfile,
-        certifications: List<Certification>
+        certifications: List<Certification>,
+        cvKeywords: List<String> = emptyList()
     ): MatchedJob {
         val category = classifyJobCategory(raw.title, raw.description) ?: OpportunityCategory.TEACHING
         val haystack = "${raw.title} ${raw.description} ${raw.location}".lowercase()
         val userLevel = TeflLevel.fromRaw(profile.teflLevel)
         val reasons = mutableListOf<String>()
-        var score = 44
+        var score = 40
 
         val requiredCert = when (category) {
             OpportunityCategory.TEACHING -> when {
@@ -388,7 +444,7 @@ object JobFeedService {
         when (category) {
             OpportunityCategory.TEACHING -> {
                 if (userLevel != TeflLevel.NONE) {
-                    score += 22
+                    score += 20
                     reasons.add("Matches ${userLevel.shortLabel}")
                 }
                 if ("tefl" in haystack || "esl" in haystack || "efl" in haystack || "tesol" in haystack) {
@@ -400,7 +456,7 @@ object JobFeedService {
                 }
             }
             OpportunityCategory.CALL_CENTER -> {
-                score += 18
+                score += 16
                 reasons.add("English Call Center / Support")
                 if (profile.yearsExperience >= 1) {
                     score += 8
@@ -408,7 +464,7 @@ object JobFeedService {
                 }
             }
             OpportunityCategory.HR -> {
-                score += 18
+                score += 16
                 reasons.add("English HR / Recruitment")
                 if (profile.hasDegree) {
                     score += 10
@@ -421,15 +477,24 @@ object JobFeedService {
             }
         }
 
+        val keywordHits = cvKeywords
+            .map { it.trim() }
+            .filter { it.length >= 3 && it.lowercase() in haystack }
+            .distinctBy { it.lowercase() }
+        if (keywordHits.isNotEmpty()) {
+            score += (keywordHits.size * 5).coerceAtMost(15)
+            reasons.add(0, "CV match: ${keywordHits.take(2).joinToString(", ")}")
+        }
+
         if (profile.preferredMode == WorkMode.ALL.name || profile.preferredMode == raw.workMode.name) {
-            score += 9
+            score += 8
             reasons.add("Matches ${raw.workMode.label} preference")
         }
 
         val targetCountry = detectTargetCountry(raw.title, raw.location, raw.description)
         if (targetCountry != null) {
-            score += 18
-            reasons.add(0, "Priority: $targetCountry")
+            score += 14
+            reasons.add("Priority: $targetCountry")
         } else {
             val regionHit = profile.preferredRegions.firstOrNull { region ->
                 val r = region.lowercase()

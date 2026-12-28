@@ -72,8 +72,8 @@ interface TeflDao {
     @Query("UPDATE matched_jobs SET seen = 1, applied = 1, updatedAtMs = :updatedAtMs WHERE id = :id")
     suspend fun markJobApplied(id: String, updatedAtMs: Long)
 
-    @Query("UPDATE matched_jobs SET aiReviewed = 1, aiVerdict = :verdict, aiReviewSummary = :summary, aiPriorityRank = :priorityRank, updatedAtMs = :updatedAtMs WHERE externalKey = :externalKey")
-    suspend fun applyAiReview(externalKey: String, verdict: String, summary: String, priorityRank: Long, updatedAtMs: Long)
+    @Query("UPDATE matched_jobs SET aiReviewed = 1, aiVerdict = :verdict, aiReviewSummary = :summary, aiPriorityRank = :priorityRank, matchScore = COALESCE(:refinedMatchScore, matchScore), updatedAtMs = :updatedAtMs WHERE externalKey = :externalKey")
+    suspend fun applyAiReview(externalKey: String, verdict: String, summary: String, priorityRank: Long, refinedMatchScore: Long?, updatedAtMs: Long)
 
     @Query("DELETE FROM matched_jobs WHERE id = :id")
     suspend fun deleteMatchedJobById(id: String)

@@ -62,8 +62,11 @@ import com.example.data.MatchedJob
 import com.example.data.OpportunityCategory
 import com.example.data.UserProfile
 import com.example.data.WorkMode
+import android.net.Uri
 import com.example.ui.AssistantUiState
+import com.example.ui.CvUploadState
 import com.example.ui.PacketTarget
+import com.example.ui.components.CvMatchCard
 import com.example.ui.components.MatchScoreRing
 
 @Composable
@@ -71,6 +74,10 @@ fun AssistantScreen(
     profile: UserProfile,
     matchedJobs: List<MatchedJob>,
     state: AssistantUiState,
+    cvUploadState: CvUploadState = CvUploadState(),
+    isReviewingJobs: Boolean = false,
+    onUploadCv: (Uri) -> Unit = {},
+    onRematchWithCv: () -> Unit = {},
     onToggleAiManager: (Boolean) -> Unit,
     onToggleDailyAutoPrep: (Boolean) -> Unit = {},
     onRunDailyAutoPrep: () -> Unit = {},
@@ -119,11 +126,11 @@ fun AssistantScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Smart Application Assistant",
+                            text = "Gemini Job Assistant",
                             style = MaterialTheme.typography.headlineMedium
                         )
                         Text(
-                            text = if (profile.aiJobManagerEnabled) "On-device auto-review active • Works offline" else "Auto-review paused",
+                            text = if (profile.aiJobManagerEnabled) "AI CV analysis & auto-review active" else "Auto-review paused",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -220,44 +227,16 @@ fun AssistantScreen(
                 }
             }
 
-            // CV context card
+            // CV context card with direct upload & AI re-match
             item {
-                val hasCv = profile.cvSummaryText.isNotBlank() || profile.cvFileName.isNotBlank()
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (hasCv) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                    else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (hasCv) Icons.Rounded.Description else Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = if (hasCv) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (hasCv) "CV linked: ${profile.cvFileName.ifBlank { "Summary added" }}"
-                                else "Add your CV for sharper tailoring",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = if (hasCv) "${profile.cvSummaryText.length} chars ready for AI cover letters."
-                                else "Upload a CV or paste your summary in Vault.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (!hasCv) {
-                            OutlinedButton(onClick = onGoToVault) { Text("Vault") }
-                        }
-                    }
-                }
+                CvMatchCard(
+                    profile = profile,
+                    cvState = cvUploadState,
+                    hasJobs = matchedJobs.isNotEmpty(),
+                    isReviewingJobs = isReviewingJobs,
+                    onUploadCv = onUploadCv,
+                    onRematchWithCv = onRematchWithCv
+                )
             }
 
             // Mode segmented control
@@ -317,10 +296,10 @@ fun AssistantScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
-                                Text("On-Device Career Coach", style = MaterialTheme.typography.titleMedium)
+                                Text("Personal Career Coach", style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "100% free & offline — grounded in your CV, TEFL level, and certs. Get help with Teaching, Call Center, HR roles, and MS abroad scholarship SOPs.",
+                                    "Powered by Gemini — grounded in your uploaded CV, credentials, and live job matches. Ask about fit, CV gaps, interviews, cover letters, or MS scholarship SOPs.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -656,7 +635,7 @@ private fun ChatComposerBar(
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = { Text("Ask your on-device career coach...") },
+                placeholder = { Text("Ask your job assistant anything...") },
                 maxLines = 3,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.weight(1f)

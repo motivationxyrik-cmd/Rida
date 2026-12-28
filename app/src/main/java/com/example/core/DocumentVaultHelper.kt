@@ -136,6 +136,40 @@ object DocumentVaultHelper {
         }
     }
 
+    fun isMultimodalCvSupported(mimeType: String, fileName: String): Boolean {
+        val lowerName = fileName.lowercase(Locale.US)
+        val lowerMime = mimeType.lowercase(Locale.US)
+        return lowerMime == "application/pdf" ||
+            lowerName.endsWith(".pdf") ||
+            lowerMime.startsWith("image/") ||
+            lowerName.endsWith(".png") ||
+            lowerName.endsWith(".jpg") ||
+            lowerName.endsWith(".jpeg") ||
+            lowerName.endsWith(".webp")
+    }
+
+    fun normalizeMimeForAi(mimeType: String, fileName: String): String {
+        val lowerName = fileName.lowercase(Locale.US)
+        return when {
+            lowerName.endsWith(".pdf") -> "application/pdf"
+            lowerName.endsWith(".png") -> "image/png"
+            lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") -> "image/jpeg"
+            lowerName.endsWith(".webp") -> "image/webp"
+            lowerName.endsWith(".txt") -> "text/plain"
+            mimeType.isNotBlank() && mimeType != "application/octet-stream" -> mimeType
+            else -> "application/pdf"
+        }
+    }
+
+    fun readBytesForAi(context: Context, localPath: String, maxBytes: Long = 18L * 1024L * 1024L): ByteArray? =
+        runCatching {
+            val vaultDir = File(context.filesDir, "vault").canonicalFile
+            val target = File(localPath).canonicalFile
+            if (!target.path.startsWith(vaultDir.path) || !target.exists()) return null
+            if (target.length() <= 0L || target.length() > maxBytes) return null
+            target.readBytes()
+        }.getOrNull()
+
     fun formatSize(bytes: Long): String {
         if (bytes <= 0L) return "No file attached"
         return when {
