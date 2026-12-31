@@ -1,0 +1,50 @@
+name: Build & Validate CS50 Week 0 SB3
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'cs50-week0-scratch/**'
+      - '.github/workflows/build-sb3.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'cs50-week0-scratch/**'
+      - '.github/workflows/build-sb3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-sb3:
+    name: Build & Check catch_the_star.sb3
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate Scratch .sb3 project
+        run: python3 cs50-week0-scratch/build_sb3.py
+
+      - name: Validate Scratch .sb3 against CS50x Week 0 requirements
+        run: |
+          {
+            echo "### CS50x Week 0 Scratch Validation"
+            echo '```text'
+            python3 cs50-week0-scratch/validate_sb3.py
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload .sb3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cs50-week0-catch-the-star-sb3
+          path: cs50-week0-scratch/catch_the_star.sb3
+          retention-days: 30
